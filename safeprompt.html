@@ -109,10 +109,31 @@ details>summary .muted{font-weight:400;color:var(--muted);font-size:12.5px}
 footer{color:var(--muted);font-size:12.5px;text-align:center;padding:18px 0 6px}
 .toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(20px);background:var(--text);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:13px;opacity:0;pointer-events:none;transition:.2s;z-index:9}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.fatal{background:var(--secret-bg);color:var(--secret-fg);border-bottom:1px solid currentColor;padding:12px 16px;font-size:14px;line-height:1.5}
 .kbd{font:12px ui-monospace,monospace;border:1px solid var(--border);border-radius:4px;padding:0 4px;background:var(--surface-2)}
 </style>
 </head>
 <body>
+<noscript><div class="fatal"><b>SafePrompt needs JavaScript, which is turned off here.</b>
+  If you are looking at this in a phone's file preview or a document viewer, open the file in a web browser instead:
+  current Chrome, Edge or Firefox, or Safari 16.4+ (iOS 16.4+).</div></noscript>
+<div class="fatal" id="fatal" hidden></div>
+<script>
+/* ES5 on purpose: runs even where the main script cannot, so a failure is explained instead of silent. */
+(function(){
+  var box = document.getElementById('fatal');
+  function show(html){ box.innerHTML = html; box.hidden = false; }
+  var ok = true;
+  try { new RegExp('(?<=a)b'); new RegExp('\\p{L}', 'u'); new RegExp('a', 'd'); } catch (e) { ok = false; }
+  if (!ok) show('<b>This browser is too old for SafePrompt.</b> Open the file in a current Chrome, Edge or Firefox, ' +
+                'or Safari 16.4 or newer (on iPhone/iPad: iOS 16.4+). Nothing was sent anywhere.');
+  window.addEventListener('error', function(ev){
+    if (!window.__safepromptReady && box.hidden)
+      show('<b>SafePrompt could not start:</b> ' + String(ev.message).replace(/</g, '&lt;') +
+           '<br>Try a current Chrome, Edge, Firefox or Safari 16.4+.');
+  });
+})();
+</script>
 <div class="wrap">
   <header class="top">
     <div class="brand">
@@ -443,19 +464,36 @@ function detectNameRuns(text, out){
 }
 
 /* Once a person is found, also catch later bare mentions of their first/last name (incl. inflections). */
+/* Is word w (lowercase) a mention of known name word t? Same word in either script (Евгений ~ Yevgeny), or
+   an inflected form (Айбек -> Айбекке, Садырова -> Садыровой). */
+function mentionOf(w, t){
+  if (skel(w) === skel(t)) return true;
+  for (const stem of [t, t.slice(0, -1)]) if (stem.length >= 3 && w.startsWith(stem) && SUFFIXES.includes(w.slice(stem.length))) return true;
+  return false;
+}
+const RE_WORD = new RegExp(`${NB}${TOK}${NA}`, 'gu');
 function propagateNames(text, spans){
-  const seen = new Set(), extra = [];
+  const known = new Set();
   for (const s of spans){
     if (s.type !== 'PERSON') continue;
     for (const w of text.slice(s.start, s.end).split(/\s+/)){
       const t = w.replace(/['’]s$/,'');
-      if (t.length < 3 || t.includes('.') || /^(?:уулу|кызы|uulu|kyzy|kyzi|ulu)$/i.test(t) || !/^\p{Lu}/u.test(t) || seen.has(t)) continue;
-      seen.add(t);
-      const suffix = isCyr(t) ? `(?:${SUFFIX_RE})?` : `(?:['’]s)?`;
-      runRule({type:'PERSON', prio:48, re:new RegExp(NB + escRe(t) + suffix + NA, 'gu')}, text, extra, 'propagated');
+      if (t.length < 3 || t.includes('.') || /^(?:уулу|кызы|uulu|kyzy|kyzi|ulu)$/i.test(t) || !/^\p{Lu}/u.test(t)) continue;
+      known.add(t.toLowerCase());
     }
   }
-  spans.push(...extra);
+  if (!known.size) return;
+  const found = []; RE_WORD.lastIndex = 0; let m;
+  while ((m = RE_WORD.exec(text))){
+    const w = m[0].replace(/['’]s$/, '');
+    if (w.length < 3 || NOT_NAMES.has(w)) continue;
+    const lw = w.toLowerCase();
+    for (const t of known) if (mentionOf(lw, t)){ found.push({start:m.index, end:m.index + w.length, type:'PERSON', prio:48, src:'propagated'}); break; }
+  }
+  for (const s of found){   // "Yevgeny Kim": neighbouring mentions become one span
+    const last = spans[spans.length - 1];
+    if (last && last.src === 'propagated' && /^[ \t]+$/.test(text.slice(last.end, s.start))) last.end = s.end; else spans.push(s);
+  }
 }
 
 /* ============================== Lists ============================== */
@@ -516,13 +554,25 @@ function personTokens(v){
   return v.toLowerCase().split(/\s+/).map(t => t.replace(/['’]s$/,'').replace(/[.,]$/,''))
     .filter(t => t.length >= 3 && !t.includes('.') && !/^(?:уулу|кызы|uulu|kyzy|kyzi|ulu)$/.test(t));
 }
+/* Cyrillic and Latin spellings compare equal: Айбек ~ Aibek ~ Aybek, Жылдыз ~ Zhyldyz ~ Jyldyz, Чынгыз ~ Chyngyz */
+const TRANSLIT = {а:'a',б:'b',в:'v',г:'g',д:'d',е:'e',ё:'io',ж:'j',з:'z',и:'i',й:'i',к:'k',л:'l',м:'m',н:'n',ң:'n',о:'o',ө:'o',
+  п:'p',р:'r',с:'s',т:'t',у:'u',ү:'u',ф:'f',х:'h',ц:'ts',ч:'ch',ш:'sh',щ:'sh',ъ:'',ы:'i',ь:'',э:'e',ю:'iu',я:'ia',і:'i',ғ:'g',қ:'k',ұ:'u',һ:'h',ә:'a'};
+function skel(t){
+  let s = ''; for (const c of t.toLowerCase()) s += TRANSLIT[c] ?? c;
+  return s.normalize('NFD').replace(/\p{M}/gu, '').replace(/x/g, 'ks').replace(/dzh|dj|zh/g, 'j').replace(/kh/g, 'h')
+    .replace(/^ye/, 'e').replace(/y/g, 'i').replace(/(.)\1+/g, '$1');
+}
 function tokEq(a,b){
   if (a === b) return true;
+  a = skel(a); b = skel(b);
+  if (a === b) return true;
   const min = Math.min(a.length,b.length); if (min < 4) return false;
-  if ((a.startsWith(b) || b.startsWith(a)) && Math.abs(a.length-b.length) <= 4) return true;
+  // same stem, differing only by grammatical endings: Айбек/Айбекке, Динара/Динару, Садырова/Садыровой (not Бакыт/Бакытбек)
   let p = 0; while (p < min && a[p] === b[p]) p++;
-  return p >= min - 1 && Math.abs(a.length-b.length) <= 3;
+  const ending = r => r === '' || r === 's' || SUFFIX_SKEL.has(r);
+  return p >= min - 1 && ending(a.slice(p)) && ending(b.slice(p));
 }
+const SUFFIX_SKEL = new Set(SUFFIXES.map(skel));
 function linkPerson(tokens, pool){
   if (!tokens.length) return null;
   const persons = pool.filter(e => e.type === 'PERSON' && e.tokens.length);
@@ -615,18 +665,35 @@ function entityFor(span, value, text){
   if (!e && span.type === 'PERSON') e = linkPerson(personTokens(value), pool);
   if (!e){
     const n = (state.tempCounters[span.type] || 0) + 1; state.tempCounters[span.type] = n;
-    e = {key, type:span.type, n, original:value, aliases:new Set(), tokens: span.type === 'PERSON' ? personTokens(value) : [],
-         placeholder:`[${TAG[span.type] || span.type}_${n}]`, fake:''};
-    for (let k = 0; k < 20; k++){
-      const f = makeFake(span.type, n, value, k);
-      if (!text.includes(f) && !pool.some(x => x.fake === f)){ e.fake = f; break; }
-    }
-    if (!e.fake) e.fake = e.placeholder;
-    if (span.type === 'PERSON') e.tokMap = personTokMap(e.fake, value);   // lets "Тимурке" restore to "Айбекке"
+    e = {key, type:span.type, n, aliases:new Set(), tokens: span.type === 'PERSON' ? personTokens(value) : [],
+         placeholder:`[${TAG[span.type] || span.type}_${n}]`, variants:{}};
     state.temp.push(e);
+  }
+  // One spelling per script: "Айбек Асанов" and "Aibek Asanov" share [PERSON_1] but keep their own fake + restore form.
+  const sc = scriptOf(value);
+  if (!e.variants[sc]){
+    let fake = '';
+    for (let k = 0; k < 20; k++){
+      const f = makeFake(e.type, e.n, value, k);
+      if (!text.includes(f) && !pool.some(x => Object.values(x.variants).some(v => v.fake === f))){ fake = f; break; }
+    }
+    fake = fake || e.placeholder;
+    e.variants[sc] = {original:value, fake, tokMap: e.type === 'PERSON' ? personTokMap(fake, value) : []};  // tokMap: "Тимурке" -> "Айбекке"
   }
   e.aliases.add(key);
   return e;
+}
+const scriptOf = v => isCyr(v) ? 'cyr' : 'lat';
+const firstVariant = e => Object.values(e.variants)[0];
+/* Which spelling to put back for a placeholder: the one matching the script of the surrounding text. */
+function pickVariant(e, text, s, end){
+  const vs = e.variants, keys = Object.keys(vs);
+  if (keys.length === 1) return vs[keys[0]];
+  const count = ctx => [(ctx.match(/\p{Script=Cyrillic}/gu) || []).length, (ctx.match(/[a-z]/g) || []).length];  // lowercase: ignores TAG_1
+  const ls = text.lastIndexOf('\n', s - 1) + 1, le = text.indexOf('\n', end);   // same line first, then nearby text
+  let [cyr, lat] = count(text.slice(ls, s) + ' ' + text.slice(end, le < 0 ? text.length : le));
+  if (!cyr && !lat) [cyr, lat] = count(text.slice(Math.max(0, s - 200), s) + ' ' + text.slice(end, end + 200));
+  return (cyr >= lat ? vs.cyr : vs.lat) || vs[keys[0]];
 }
 /* Fake first name <-> real first name, fake surname <-> real surname (orders and word counts may differ). */
 function personTokMap(fake, value){
@@ -731,7 +798,7 @@ function update(){
     present.get(e).count++; present.get(e).sources.add(s.src);
     if (s.start > pos){ const t = text.slice(pos, s.start); frag.append(t); out += t; }
     const isKept = state.ignored.has(e.key);
-    const rep = isKept ? value : (state.mode === 'fake' ? e.fake : e.placeholder);
+    const rep = isKept ? value : (state.mode === 'fake' ? e.variants[scriptOf(value)].fake : e.placeholder);
     const m = document.createElement('mark');
     m.className = 'hl g-' + TYPES[e.type].g + (isKept ? ' kept' : '');
     m.dataset.key = e.key;
@@ -773,7 +840,8 @@ function renderMap(){
   for (const [e, info] of state.current){
     const tr = document.createElement('tr'); const isKept = state.ignored.has(e.key);
     const td = (txt, code) => { const c = document.createElement('td'); if (code){ const k = document.createElement('code'); k.textContent = txt; c.append(k); } else c.textContent = txt; return c; };
-    tr.append(td(state.mode === 'fake' ? e.fake : e.placeholder, true), td(e.original + (info.count > 1 ? `  (×${info.count})` : '')), td(TYPES[e.type].label), td([...info.sources].map(srcLabel).join(', ')));
+    const vs = Object.values(e.variants);
+    tr.append(td(state.mode === 'fake' ? vs.map(v => v.fake).join(' / ') : e.placeholder, true), td(vs.map(v => v.original).join(' / ') + (info.count > 1 ? `  (×${info.count})` : '')), td(TYPES[e.type].label), td([...info.sources].map(srcLabel).join(', ')));
     const act = document.createElement('td'); const b = document.createElement('button'); b.className = 'btn'; b.textContent = isKept ? 'Redact' : 'Keep';
     b.addEventListener('click', () => toggleKeep(e.key)); act.append(b); tr.append(act);
     if (isKept) tr.style.opacity = .55;
@@ -788,16 +856,24 @@ function restore(ai){
   const hits = [];
   for (const e of allEntities()){
     const tag = TAG[e.type] || e.type;
-    const pats = [{re:new RegExp(String.raw`(?:\[\s*)?${tag}(?:\\?_|\s)${e.n}(?!\d)(?:\s*\])?`, 'gi'), sfx:false}];
-    if (e.fake && e.fake !== e.placeholder){
-      const sfx = isCyr(e.fake) && /\p{L}$/u.test(e.fake) ? `(${SUFFIX_RE})?` : `(['’]s)?`;
-      pats.push({re:new RegExp((/^[\p{L}\p{N}]/u.test(e.fake) ? NB : '') + escRe(e.fake) + sfx + (/[\p{L}\p{N}]$/u.test(e.fake) ? NA : ''), 'gu'), sfx:true});
+    const pats = [{re:new RegExp(String.raw`(?:\[\s*)?${tag}(?:\\?_|\s)${e.n}(?!\d)(?:\s*\])?`, 'gi'), sfx:false, rep:null}];
+    for (const v of Object.values(e.variants)){
+      if (v.fake && v.fake !== e.placeholder){
+        const sfx = isCyr(v.fake) && /\p{L}$/u.test(v.fake) ? `(${SUFFIX_RE})?` : `(['’]s)?`;
+        pats.push({re:new RegExp((/^[\p{L}\p{N}]/u.test(v.fake) ? NB : '') + escRe(v.fake) + sfx + (/[\p{L}\p{N}]$/u.test(v.fake) ? NA : ''), 'gu'), sfx:true, rep:v.original});
+      }
+      for (const [f, o] of v.tokMap || []){
+        const sfx = isCyr(f) ? `(${SUFFIX_RE})?` : `(['’]s)?`;
+        pats.push({re:new RegExp(NB + escRe(f) + sfx + NA, 'gu'), sfx:true, rep:o});
+      }
     }
-    for (const [f, o] of e.tokMap || []){
-      const sfx = isCyr(f) ? `(${SUFFIX_RE})?` : `(['’]s)?`;
-      pats.push({re:new RegExp(NB + escRe(f) + sfx + NA, 'gu'), sfx:true, rep:o});
+    for (const p of pats){
+      let m;
+      while ((m = p.re.exec(ai))){
+        const end = m.index + m[0].length, rep = p.rep ?? pickVariant(e, ai, m.index, end).original;
+        hits.push({start:m.index, end, rep:rep + (p.sfx && m[1] ? m[1] : ''), prio:m[0].length});
+      }
     }
-    for (const p of pats){ let m; while ((m = p.re.exec(ai))) hits.push({start:m.index, end:m.index + m[0].length, rep:(p.rep || e.original) + (p.sfx && m[1] ? m[1] : ''), prio:m[0].length}); }
   }
   const kept = resolve(hits);
   const frag = document.createDocumentFragment(); let pos = 0, out = '';
@@ -897,12 +973,19 @@ document.addEventListener('keydown', ev => {
 });
 
 /* exposed for the test script; never used by the page itself */
-window.SafePrompt = {detect:(t, o={}) => resolve(detect(t, {deny:[], allow:allowCache, session:[], ner:null, ...o})), restore:t => restore(t).out, state};
+window.SafePrompt = {
+  detect:(t, o={}) => resolve(detect(t, {deny:[], allow:allowCache, session:[], ner:null, ...o})),
+  redact:(t, mode='placeholder') => {
+    Object.assign(state, {committed:[], counters:{}, temp:[], tempCounters:{}, ignored:new Set(), session:[], mode});
+    input.value = t; update(); commit(); return state.lastOutput;
+  },
+  restore:t => restore(t).out, state};
 
 loadSettings();
 setNer('off');
 update();
 nerInit();
+window.__safepromptReady = true;
 })();
 </script>
 </body>

@@ -21,6 +21,6 @@ Subject: Shipment confirmation
 Dear [PERSON_4],
 
 I'm writing on behalf of our team to confirm that the shipment to [ADDRESS_2] will arrive on Friday.
-[PERSON_5] will be on site to sign the papers. If anything changes, feel free to reach out.
+[PERSON_1] will be on site to sign the papers. If anything changes, feel free to reach out.
 
 Best regards

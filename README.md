@@ -11,6 +11,17 @@ answer back → get your real names and numbers restored. Nothing leaves your co
 | **Browser, with the helper** | `python safeprompt_server.py` | Rules **plus** local AI models (spaCy) |
 | **Command line** | `python safeprompt_cli.py redact prompt.txt` | Rules, plus the AI models if installed |
 
+**Browser requirements:** a current Chrome, Edge or Firefox, or Safari 16.4+ (iPhone/iPad: iOS 16.4+).
+
+### The page doesn't open / nothing happens
+
+- **Download it first.** Clicking `safeprompt.html` on GitHub only shows its source code. Use
+  *Download raw file* (or clone the repo), make sure the name ends in **`.html`**, then double-click it.
+- **Phone file previews don't run it.** The iPhone Files app / Android file viewers show pages without
+  JavaScript. The page now says so; open it in a real browser on a computer instead.
+- **Old browser.** If the browser is too old, a red banner at the top now says so and names the versions that work.
+- If you see a red "SafePrompt could not start" banner with an error message, that message says what went wrong — include it when reporting a problem.
+
 The page and the CLI share one detection engine (the CLI is a pattern-for-pattern Python port;
 `tests/parity.js` checks they find exactly the same things). The CLI needs only Python 3.9+.
 
@@ -71,6 +82,9 @@ owner-only permissions; keep it private and delete it when you're done, or use `
 - **People** — «Асанов Айбек Талантбекович», «Асанов А.Б.», «Нурлан уулу Бакыт», «Бакыт байке»,
   Latin «Aibek Asanov», declined forms («Айбекке», «Асановой», «Жылдыз Маратовной»), and later
   bare mentions of the same person
+- **One person, one tag across scripts** — «Айбек Асанов», «Aibek Asanov», «Aybek», «Айбекке» all become
+  `[PERSON_1]`. Restore writes back the spelling that matches each line (Cyrillic in Russian/Kyrgyz text,
+  Latin in English text), and fake-value mode gives Latin mentions a Latin fake name
 - **Organizations** — «ОсОО «…»», ЖЧК, ИП …, `… LLC/Ltd/Inc` (+ AI model)
 - **Kyrgyz IDs** — 14-digit ПИН (checks the embedded birth date), company INN, ID-card/passport
   (`ID1234567`, `AN1234567`), car plates (`01 KG 123 ABC`), birth dates next to «дата рождения/туулган күнү/DOB»
@@ -113,5 +127,7 @@ node tests/parity.js                   # page vs CLI give identical findings (ne
 - Detection is best-effort: always glance at the output before sending.
 - Names written only in ALL CAPS, or unusual first names with no surname next to them, can be missed
   without the AI model — use *Redact selection* / `--term` / the always-redact list.
-- The same person written in Cyrillic and in Latin («Айбек Асанов» / «Aibek Asanov») gets two different tags.
+- Cyrillic↔Latin matching uses common Kyrgyz/Russian transliterations (ж = zh/j, ы = y, й = i/y, х = kh/h…);
+  unusual spellings may still get a separate tag. If a person was only ever written in Cyrillic, restore
+  puts the Cyrillic spelling back even in English text.
 - Fake-value mode replaces inflected names with the base fake name (grammar may look off to the AI).

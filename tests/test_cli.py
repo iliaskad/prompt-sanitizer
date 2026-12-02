@@ -55,6 +55,7 @@ class CliTest(unittest.TestCase):
         self.assertIn("Асанов Айбек Талантбекович, ПИН 21503198800123", out)
         self.assertIn("— Садырова Жылдыз Маратовна,", out)        # bracket-less PERSON_2 restored too
         self.assertIn("Dear John Miller,", out)
+        self.assertIn("\nAibek Asanov will be on site", out)    # same person as [PERSON_1], Latin spelling on an English line
 
     def test_fake_mode_and_restore_with_suffix(self):
         run("redact", "prompt.txt", "--mode", "fake", "-q", cwd=self.dir)
@@ -63,7 +64,7 @@ class CliTest(unittest.TestCase):
             self.assertNotIn(s, out, f"leaked: {s}")
         self.assertNotRegex(out, r"\[[A-Z_]+_\d+\]")
         mp = json.loads((self.dir / "safeprompt-map.json").read_text(encoding="utf-8"))
-        aibek = next(e for e in mp["entities"] if e["placeholder"] == "[PERSON_1]")
+        aibek = next(e for e in mp["entities"] if e["placeholder"] == "[PERSON_1]")["variants"]["cyr"]
         fake_first = next(f for f, o in aibek["tokMap"] if o == "Айбек")
         r = run("restore", "-", "-q", stdin=f"{fake_first}ке айт, {aibek['fake']} кол коёт.".encode(), cwd=self.dir)
         self.assertEqual(r.stdout.decode(), "Айбекке айт, Асанов Айбек Талантбекович кол коёт.")
@@ -71,7 +72,36 @@ class CliTest(unittest.TestCase):
     def test_map_reuse_keeps_numbering(self):
         run("redact", "prompt.txt", "-q", cwd=self.dir)
         r = run("redact", "-", "-q", stdin="Новое сообщение от Жылдыз Садыровой и от Мээрим Абдыкеримовой.".encode(), cwd=self.dir)
-        self.assertEqual(r.stdout.decode(), "Новое сообщение от [PERSON_2] и от [PERSON_6].")
+        self.assertEqual(r.stdout.decode(), "Новое сообщение от [PERSON_2] и от [PERSON_5].")
+
+    def test_cyrillic_and_latin_spellings_share_a_tag(self):
+        text = ("Директор — Асанов Айбек, бухгалтер Жылдыз Садырова. Евгений Ким тоже.\n"
+                "Aibek Asanov and Zhyldyz Sadyrova will sign; Aybek too. Yevgeny Kim agrees. Sadyrova's report.\n")
+        r = run("redact", "-", "-q", stdin=text.encode(), cwd=self.dir)
+        self.assertEqual(r.stdout.decode(),
+                         "Директор — [PERSON_1], бухгалтер [PERSON_2]. [PERSON_3] тоже.\n"
+                         "[PERSON_1] and [PERSON_2] will sign; [PERSON_1] too. [PERSON_3] agrees. [PERSON_2]'s report.\n")
+        # each line gets the spelling of its own script back
+        r = run("restore", "-", "-q", stdin="Спасибо, [PERSON_1]!\nThanks, [PERSON_1] and PERSON_2.".encode(), cwd=self.dir)
+        self.assertEqual(r.stdout.decode(), "Спасибо, Асанов Айбек!\nThanks, Aibek Asanov and Zhyldyz Sadyrova.")
+
+    def test_fake_mode_keeps_script(self):
+        r = run("redact", "-", "--mode", "fake", "--no-map", "-q", stdin="Асанов Айбек = Aibek Asanov".encode())
+        cyr, lat = r.stdout.decode().split(" = ")
+        self.assertRegex(cyr, r"^[А-Яа-яЁё]+ [А-Яа-яЁё]+$")
+        self.assertRegex(lat, r"^[A-Za-z]+ [A-Za-z]+$")
+
+    def test_different_people_stay_apart(self):
+        r = run("redact", "-", "--no-map", "-q", stdin="Айбек Асанов и Nurbek Asanov, Бакыт Садыров и Бакытбек Садыров.".encode())
+        self.assertEqual(r.stdout.decode(), "[PERSON_1] и [PERSON_2], [PERSON_3] и [PERSON_4].")
+
+    def test_reads_map_from_first_version(self):
+        old = {"entities": [{"placeholder": "[PERSON_1]", "fake": "Касымов Тимур", "original": "Асанов Айбек", "type": "PERSON",
+                             "n": 1, "key": "PERSON|асанов айбек", "aliases": ["PERSON|асанов айбек"],
+                             "tokens": ["асанов", "айбек"], "tokMap": [["Касымов", "Асанов"], ["Тимур", "Айбек"]]}]}
+        (self.dir / "old.json").write_text(json.dumps(old, ensure_ascii=False), encoding="utf-8")
+        r = run("restore", "-", "--map", "old.json", "-q", stdin="[PERSON_1], Тимурке".encode(), cwd=self.dir)
+        self.assertEqual(r.stdout.decode(), "Асанов Айбек, Айбекке")
 
     def test_no_map(self):
         r = run("redact", "-", "--no-map", "-q", stdin=b"call +996 700 12 34 56", cwd=self.dir)

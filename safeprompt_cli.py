@@ -433,19 +433,45 @@ def detect_name_runs(text: str, out: list[Span]):
             i = j + 1
 
 
+def mention_of(w: str, t: str) -> bool:
+    """Is word w (lowercase) a mention of known name word t? Same word in either script (Евгений ~ Yevgeny),
+    or an inflected form (Айбек -> Айбекке, Садырова -> Садыровой)."""
+    if skel(w) == skel(t):
+        return True
+    for stem in (t, t[:-1]):
+        if len(stem) >= 3 and w.startswith(stem) and w[len(stem):] in SUFFIXES:
+            return True
+    return False
+
+
+RE_WORD = C(NB + TOK + NA)
+
+
 def propagate_names(text: str, spans: list[Span]):
-    seen, extra = set(), []
+    known = []
     for s in spans:
         if s.type != "PERSON":
             continue
         for w in text[s.start:s.end].split():
             t = POSSESSIVE.sub("", w)
-            if len(t) < 3 or "." in t or CONNECTIVE.match(t) or not t[0].isupper() or t in seen:
+            if len(t) < 3 or "." in t or CONNECTIVE.match(t) or not t[0].isupper() or t.lower() in known:
                 continue
-            seen.add(t)
-            suffix = f"(?:{SUFFIX_RE})?" if is_cyr(t) else r"(?:['’]s)?"
-            run_rule(Rule("PERSON", 48, C(NB + re.escape(t) + suffix + NA)), text, extra, "propagated")
-    spans.extend(extra)
+            known.append(t.lower())
+    if not known:
+        return
+    found = []
+    for m in RE_WORD.finditer(text):
+        w = POSSESSIVE.sub("", m.group())
+        if len(w) < 3 or w in NOT_NAMES:
+            continue
+        if any(mention_of(w.lower(), t) for t in known):
+            found.append(Span(m.start(), m.start() + len(w), "PERSON", 48, "propagated"))
+    for s in found:  # "Yevgeny Kim": neighbouring mentions become one span
+        last = spans[-1] if spans else None
+        if last and last.src == "propagated" and re.fullmatch(r"[ \t]+", text[last.end:s.start]):
+            last.end = s.end
+        else:
+            spans.append(s)
 
 
 # ============================================================================================
@@ -530,18 +556,38 @@ def person_tokens(v: str) -> list[str]:
     return [t for t in toks if len(t) >= 3 and "." not in t and not CONNECTIVE.match(t)]
 
 
+# Cyrillic and Latin spellings compare equal: Айбек ~ Aibek ~ Aybek, Жылдыз ~ Zhyldyz ~ Jyldyz, Чынгыз ~ Chyngyz
+TRANSLIT = {"а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ё": "io", "ж": "j", "з": "z", "и": "i", "й": "i",
+            "к": "k", "л": "l", "м": "m", "н": "n", "ң": "n", "о": "o", "ө": "o", "п": "p", "р": "r", "с": "s", "т": "t",
+            "у": "u", "ү": "u", "ф": "f", "х": "h", "ц": "ts", "ч": "ch", "ш": "sh", "щ": "sh", "ъ": "", "ы": "i", "ь": "",
+            "э": "e", "ю": "iu", "я": "ia", "і": "i", "ғ": "g", "қ": "k", "ұ": "u", "һ": "h", "ә": "a"}
+
+
+def skel(t: str) -> str:
+    s = "".join(TRANSLIT.get(c, c) for c in t.lower())
+    s = "".join(c for c in unicodedata.normalize("NFD", s) if not unicodedata.category(c).startswith("M"))
+    s = re.sub(r"dzh|dj|zh", "j", s.replace("x", "ks")).replace("kh", "h")
+    s = re.sub(r"^ye", "e", s).replace("y", "i")
+    return re.sub(r"(.)\1+", r"\1", s)
+
+
 def tok_eq(a: str, b: str) -> bool:
+    if a == b:
+        return True
+    a, b = skel(a), skel(b)
     if a == b:
         return True
     mn = min(len(a), len(b))
     if mn < 4:
         return False
-    if (a.startswith(b) or b.startswith(a)) and abs(len(a) - len(b)) <= 4:
-        return True
+    # same stem, differing only by grammatical endings: Айбек/Айбекке, Динара/Динару, Садырова/Садыровой (not Бакыт/Бакытбек)
     p = 0
     while p < mn and a[p] == b[p]:
         p += 1
-    return p >= mn - 1 and abs(len(a) - len(b)) <= 3
+    return p >= mn - 1 and all(r in ("", "s") or r in SUFFIX_SKEL for r in (a[p:], b[p:]))
+
+
+SUFFIX_SKEL = {skel(x) for x in SUFFIXES}
 
 
 M32 = 0xFFFFFFFF
@@ -676,28 +722,54 @@ def person_tok_map(fake: str, value: str) -> list[tuple[str, str]]:
     return out
 
 
+def script_of(v: str) -> str:
+    return "cyr" if is_cyr(v) else "lat"
+
+
 @dataclass
 class Entity:
     key: str
     type: str
     n: int
-    original: str
     placeholder: str
-    fake: str = ""
-    aliases: set = None
-    tokens: list = None
-    tok_map: list = None
+    aliases: set
+    tokens: list
+    # one spelling per script: {"cyr": {"original", "fake", "tokMap"}, "lat": {...}}
+    variants: dict
+
+    @property
+    def original(self) -> str:
+        return next(iter(self.variants.values()))["original"]
+
+    def pick_variant(self, text: str, s: int, e: int) -> dict:
+        """Spelling to put back for a placeholder: the one matching the script of the surrounding text."""
+        if len(self.variants) == 1:
+            return next(iter(self.variants.values()))
+        def count(ctx):  # lowercase Latin only: ignores TAG_1 placeholders
+            return sum(1 for ch in ctx if is_cyr(ch)), len(re.findall("[a-z]", ctx))
+        ls = text.rfind("\n", 0, s) + 1
+        le = text.find("\n", e)
+        cyr, lat = count(text[ls:s] + " " + text[e:le if le >= 0 else len(text)])  # same line first
+        if not cyr and not lat:
+            cyr, lat = count(text[max(0, s - 200):s] + " " + text[e:e + 200])
+        return self.variants.get("cyr" if cyr >= lat else "lat") or next(iter(self.variants.values()))
 
     def to_json(self):
-        return {"placeholder": self.placeholder, "fake": self.fake, "original": self.original, "type": self.type,
-                "n": self.n, "key": self.key, "aliases": sorted(self.aliases), "tokens": self.tokens,
-                "tokMap": self.tok_map or []}
+        return {"placeholder": self.placeholder, "type": self.type, "n": self.n, "original": self.original,
+                "variants": {k: {"original": v["original"], "fake": v["fake"], "tokMap": [list(p) for p in v["tokMap"]]}
+                             for k, v in self.variants.items()},
+                "key": self.key, "aliases": sorted(self.aliases), "tokens": self.tokens}
 
     @classmethod
     def from_json(cls, d):
-        return cls(key=d["key"], type=d["type"], n=d["n"], original=d["original"], placeholder=d["placeholder"],
-                   fake=d.get("fake", ""), aliases=set(d.get("aliases", [d["key"]])), tokens=list(d.get("tokens", [])),
-                   tok_map=[tuple(p) for p in d.get("tokMap", [])])
+        if "variants" in d:
+            variants = {k: {"original": v["original"], "fake": v.get("fake", ""), "tokMap": [tuple(p) for p in v.get("tokMap", [])]}
+                        for k, v in d["variants"].items()}
+        else:  # maps written by the first CLI version
+            variants = {script_of(d["original"]): {"original": d["original"], "fake": d.get("fake", ""),
+                                                   "tokMap": [tuple(p) for p in d.get("tokMap", [])]}}
+        return cls(key=d["key"], type=d["type"], n=d["n"], placeholder=d["placeholder"],
+                   aliases=set(d.get("aliases", [d["key"]])), tokens=list(d.get("tokens", [])), variants=variants)
 
 
 class Session:
@@ -754,17 +826,21 @@ class Session:
         if e is None:
             n = self.counters.get(typ, 0) + 1
             self.counters[typ] = n
-            e = Entity(key=key, type=typ, n=n, original=value, placeholder=f"[{TAG.get(typ, typ)}_{n}]",
-                       aliases=set(), tokens=person_tokens(value) if typ == "PERSON" else [])
-            for k in range(20):
-                f = make_fake(typ, n, value, k)
-                if f not in text and not any(x.fake == f for x in self.entities):
-                    e.fake = f
-                    break
-            e.fake = e.fake or e.placeholder
-            if typ == "PERSON":
-                e.tok_map = person_tok_map(e.fake, value)
+            e = Entity(key=key, type=typ, n=n, placeholder=f"[{TAG.get(typ, typ)}_{n}]", aliases=set(),
+                       tokens=person_tokens(value) if typ == "PERSON" else [], variants={})
             self.entities.append(e)
+        # "Айбек Асанов" and "Aibek Asanov" share [PERSON_1] but keep their own fake value and restore form
+        sc = script_of(value)
+        if sc not in e.variants:
+            fake = ""
+            for k in range(20):
+                f = make_fake(typ, e.n, value, k)
+                if f not in text and not any(v["fake"] == f for x in self.entities for v in x.variants.values()):
+                    fake = f
+                    break
+            fake = fake or e.placeholder
+            e.variants[sc] = {"original": value, "fake": fake,
+                              "tokMap": person_tok_map(fake, value) if typ == "PERSON" else []}  # "Тимурке" -> "Айбекке"
         e.aliases.add(key)
         return e
 
@@ -786,7 +862,7 @@ def redact(text: str, session: Session, mode: str, disabled: set, deny, allow, n
         value = text[s.start:s.end]
         e = session.entity_for(s.type, value, text)
         out.append(text[pos:s.start])
-        out.append(e.fake if mode == "fake" else e.placeholder)
+        out.append(e.variants[script_of(value)]["fake"] if mode == "fake" else e.placeholder)
         pos = s.end
         found.append(Finding(s.start, s.end, s.type, s.src, value, e))
     out.append(text[pos:])
@@ -798,17 +874,20 @@ def restore(ai: str, session: Session) -> tuple[str, int]:
     for e in session.entities:
         tag = TAG.get(e.type, e.type)
         pats = [(C(r"(?:\[\s*)?" + tag + r"(?:\\?_|\s)" + str(e.n) + r"(?!\d)(?:\s*\])?", "i"), False, None)]
-        if e.fake and e.fake != e.placeholder:
-            sfx = f"({SUFFIX_RE})?" if is_cyr(e.fake) and e.fake[-1].isalpha() else r"(['’]s)?"
-            pre = NB if e.fake[0].isalnum() else ""
-            post = NA if e.fake[-1].isalnum() else ""
-            pats.append((C(pre + re.escape(e.fake) + sfx + post), True, None))
-        for f, o in e.tok_map or []:
-            sfx = f"({SUFFIX_RE})?" if is_cyr(f) else r"(['’]s)?"
-            pats.append((C(NB + re.escape(f) + sfx + NA), True, o))
+        for v in e.variants.values():
+            fake = v["fake"]
+            if fake and fake != e.placeholder:
+                sfx = f"({SUFFIX_RE})?" if is_cyr(fake) and fake[-1].isalpha() else r"(['’]s)?"
+                pre = NB if fake[0].isalnum() else ""
+                post = NA if fake[-1].isalnum() else ""
+                pats.append((C(pre + re.escape(fake) + sfx + post), True, v["original"]))
+            for f, o in v["tokMap"]:
+                sfx = f"({SUFFIX_RE})?" if is_cyr(f) else r"(['’]s)?"
+                pats.append((C(NB + re.escape(f) + sfx + NA), True, o))
         for rx, has_sfx, rep in pats:
             for m in rx.finditer(ai):
-                hits.append(Span(m.start(), m.end(), (rep or e.original) + (m.group(1) or "" if has_sfx else ""),
+                base = rep if rep is not None else e.pick_variant(ai, m.start(), m.end())["original"]
+                hits.append(Span(m.start(), m.end(), base + (m.group(1) or "" if has_sfx else ""),
                                  m.end() - m.start(), "restore"))
     kept = resolve(hits)
     out, pos = [], 0
