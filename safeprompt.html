@@ -1,0 +1,891 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Offline guarantee: no external resources may load, and network requests are limited to the
+     page's own origin (only the optional 127.0.0.1 helper; opened as a file, there is none). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>SafePrompt</title>
+<style>
+:root{
+  --bg:#f5f6f8; --surface:#ffffff; --surface-2:#f0f2f5; --text:#1b2130; --muted:#5d6678; --border:#dbe0e7;
+  --accent:#2a64d8; --accent-ink:#ffffff; --ok:#17703d; --warn:#8a5a00; --danger:#b3261e;
+  --id-bg:#e2ecff; --id-fg:#1d4fb8; --contact-bg:#dcf3e5; --contact-fg:#17703d; --gov-bg:#fff0d1; --gov-fg:#7d5200;
+  --fin-bg:#ffe6d9; --fin-fg:#94390a; --secret-bg:#ffdfe2; --secret-fg:#a3132a; --net-bg:#ede3ff; --net-fg:#5832ad;
+  --custom-bg:#e6e9ee; --custom-fg:#38404e; --kept-fg:#5d6678;
+  --radius:10px; --shadow:0 1px 2px rgba(16,24,40,.06),0 1px 3px rgba(16,24,40,.08);
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0e1116; --surface:#161a21; --surface-2:#1d222b; --text:#e5e8ee; --muted:#98a1b1; --border:#2a303b;
+    --accent:#5b8ff0; --accent-ink:#0b1020; --ok:#5fd08e; --warn:#f0bf5a; --danger:#ff8a80;
+    --id-bg:#1b2c4f; --id-fg:#a9c4ff; --contact-bg:#173726; --contact-fg:#8fe0b0; --gov-bg:#3a2d10; --gov-fg:#f3cf7e;
+    --fin-bg:#40220f; --fin-fg:#ffb48a; --secret-bg:#45161c; --secret-fg:#ffa3ad; --net-bg:#2c2148; --net-fg:#cdb6ff;
+    --custom-bg:#262b35; --custom-fg:#cfd5df; --kept-fg:#98a1b1;
+    --shadow:none; color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0e1116; --surface:#161a21; --surface-2:#1d222b; --text:#e5e8ee; --muted:#98a1b1; --border:#2a303b;
+  --accent:#5b8ff0; --accent-ink:#0b1020; --ok:#5fd08e; --warn:#f0bf5a; --danger:#ff8a80;
+  --id-bg:#1b2c4f; --id-fg:#a9c4ff; --contact-bg:#173726; --contact-fg:#8fe0b0; --gov-bg:#3a2d10; --gov-fg:#f3cf7e;
+  --fin-bg:#40220f; --fin-fg:#ffb48a; --secret-bg:#45161c; --secret-fg:#ffa3ad; --net-bg:#2c2148; --net-fg:#cdb6ff;
+  --custom-bg:#262b35; --custom-fg:#cfd5df; --kept-fg:#98a1b1;
+  --shadow:none; color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--text);font:14.5px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1320px;margin:0 auto;padding:16px}
+header.top{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;margin-bottom:14px}
+.brand{display:flex;align-items:center;gap:10px;margin-right:auto}
+.brand svg{width:28px;height:28px;color:var(--accent)}
+.brand h1{font-size:19px;margin:0;letter-spacing:-.01em}
+.brand .sub{color:var(--muted);font-size:13px}
+.status{display:flex;gap:8px;flex-wrap:wrap}
+.pill{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border);background:var(--surface);border-radius:999px;padding:3px 10px;font-size:12.5px;color:var(--muted);white-space:nowrap}
+.pill .dot{width:8px;height:8px;border-radius:50%;background:var(--muted)}
+.pill.ok .dot{background:var(--ok)} .pill.warn .dot{background:var(--warn)} .pill.busy .dot{background:var(--accent);animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:.3}}
+.controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.seg{display:inline-flex;border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--surface)}
+.seg button{border:0;background:transparent;color:var(--muted);padding:6px 12px;font:inherit;font-size:13px;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink)}
+.btn{border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:8px;padding:6px 12px;font:inherit;font-size:13px;cursor:pointer;white-space:nowrap}
+.btn:hover{background:var(--surface-2)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn:disabled{opacity:.55;cursor:not-allowed}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media (max-width:900px){.grid{grid-template-columns:1fr}}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);box-shadow:var(--shadow);display:flex;flex-direction:column;min-width:0}
+.card-head{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--border);flex-wrap:wrap}
+.card-head h2{font-size:14px;margin:0 auto 0 0;font-weight:650}
+.card-head h2 .n{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--surface-2);color:var(--muted);font-size:12px;margin-right:6px}
+.card-foot{display:flex;align-items:center;gap:8px;padding:8px 12px;border-top:1px solid var(--border);flex-wrap:wrap;color:var(--muted);font-size:12.5px}
+textarea,.out{width:100%;min-height:300px;flex:1;border:0;background:transparent;color:var(--text);font:inherit;padding:12px;resize:vertical;outline:none;white-space:pre-wrap;overflow-wrap:anywhere}
+textarea::placeholder{color:var(--muted)}
+.out{overflow:auto;max-height:60vh}
+.out:empty::before{content:attr(data-empty);color:var(--muted)}
+select{font:inherit;font-size:13px;border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:8px;padding:5px 8px}
+mark.hl{border-radius:4px;padding:0 3px;cursor:pointer;font-weight:600;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+mark.hl:hover{outline:2px solid currentColor;outline-offset:0}
+mark.kept{background:transparent!important;color:inherit!important;font-weight:inherit;text-decoration:underline dashed;text-decoration-color:var(--kept-fg);text-underline-offset:3px}
+mark.restored{background:var(--contact-bg);color:var(--contact-fg);border-radius:4px;padding:0 2px}
+.g-id{background:var(--id-bg);color:var(--id-fg)} .g-contact{background:var(--contact-bg);color:var(--contact-fg)}
+.g-gov{background:var(--gov-bg);color:var(--gov-fg)} .g-fin{background:var(--fin-bg);color:var(--fin-fg)}
+.g-secret{background:var(--secret-bg);color:var(--secret-fg)} .g-net{background:var(--net-bg);color:var(--net-fg)}
+.g-custom{background:var(--custom-bg);color:var(--custom-fg)}
+.section{margin-top:14px}
+.types{display:flex;flex-wrap:wrap;gap:6px;padding:12px}
+.tchip{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:3px 10px 3px 6px;font-size:12.5px;cursor:pointer;user-select:none;border:1px solid transparent}
+.tchip input{margin:0;accent-color:currentColor}
+.tchip b{font-variant-numeric:tabular-nums}
+.tchip.zero{opacity:.55}
+.tchip.off{background:transparent!important;border-color:var(--border);color:var(--muted)!important}
+.tchip.off.has b{color:var(--danger)}
+.summary{font-size:12.5px;color:var(--muted)}
+.summary strong{color:var(--text)}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{text-align:left;padding:6px 10px;border-bottom:1px solid var(--border);vertical-align:top;overflow-wrap:anywhere}
+th{color:var(--muted);font-weight:600;font-size:12px}
+td code{font:12.5px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.tablewrap{overflow:auto;max-height:340px}
+details>summary{cursor:pointer;padding:10px 12px;font-weight:650;list-style:none;display:flex;align-items:center;gap:8px}
+details>summary::-webkit-details-marker{display:none}
+details>summary::before{content:"▸";color:var(--muted);transition:transform .15s}
+details[open]>summary::before{transform:rotate(90deg)}
+details>summary .muted{font-weight:400;color:var(--muted);font-size:12.5px}
+.settings{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:0 12px 12px}
+@media (max-width:700px){.settings{grid-template-columns:1fr}}
+.settings label.lbl{display:block;font-weight:600;font-size:13px;margin-bottom:4px}
+.settings .help{color:var(--muted);font-size:12.5px;margin:0 0 6px}
+.settings textarea{min-height:150px;border:1px solid var(--border);border-radius:8px;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--surface-2)}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:0 12px 12px;color:var(--muted);font-size:13px}
+.empty{color:var(--muted);padding:12px;font-size:13px}
+footer{color:var(--muted);font-size:12.5px;text-align:center;padding:18px 0 6px}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%) translateY(20px);background:var(--text);color:var(--bg);padding:8px 14px;border-radius:8px;font-size:13px;opacity:0;pointer-events:none;transition:.2s;z-index:9}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.kbd{font:12px ui-monospace,monospace;border:1px solid var(--border);border-radius:4px;padding:0 4px;background:var(--surface-2)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg>
+      <h1>SafePrompt</h1><span class="sub">Offline prompt sanitizer</span>
+    </div>
+    <div class="status">
+      <span class="pill ok" title="This page loads nothing from the internet and its security policy blocks all outside connections."><span class="dot"></span>Offline</span>
+      <span class="pill" id="nerPill" title=""><span class="dot"></span><span id="nerText">Names: built-in rules</span></span>
+    </div>
+    <div class="controls">
+      <div class="seg" role="group" aria-label="Replacement style">
+        <button type="button" data-mode="placeholder" aria-pressed="true" title="Replace with tags like [PERSON_1]">Placeholders</button>
+        <button type="button" data-mode="fake" aria-pressed="false" title="Replace with realistic fake values">Fake values</button>
+      </div>
+      <button class="btn" id="newSession" title="Forget all mappings and start numbering from 1">New session</button>
+    </div>
+  </header>
+
+  <div class="grid">
+    <section class="card">
+      <div class="card-head">
+        <h2><span class="n">1</span>Your prompt</h2>
+        <button class="btn" id="pasteBtn">Paste</button>
+        <button class="btn" id="clearBtn">Clear</button>
+      </div>
+      <textarea id="input" spellcheck="false" autocomplete="off" placeholder="Paste or type the prompt you want to send to an AI…"></textarea>
+      <div class="card-foot">
+        <span>Missed something? Select it above and</span>
+        <select id="manualType" aria-label="Type for manual redaction"></select>
+        <button class="btn" id="redactSel">Redact selection</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2><span class="n">2</span>Redacted prompt</h2>
+        <span class="summary" id="summary"></span>
+        <button class="btn primary" id="copyOut">Copy</button>
+      </div>
+      <div class="out" id="output" data-empty="The safe version of your prompt appears here."></div>
+      <div class="card-foot">Hover a highlight to see what it hides. Click it to keep the original text (click again to redact).</div>
+    </section>
+  </div>
+
+  <section class="card section">
+    <div class="card-head"><h2>What to redact</h2><span class="summary">Counts are for the current prompt. Turned-off categories with matches show a red count.</span></div>
+    <div class="types" id="types"></div>
+  </section>
+
+  <div class="grid section">
+    <section class="card">
+      <div class="card-head">
+        <h2><span class="n">3</span>Restore the AI's answer</h2>
+        <button class="btn" id="copyRestored">Copy</button>
+      </div>
+      <textarea id="aiIn" spellcheck="false" placeholder="Paste the AI's reply here. Placeholders and fake values from this session are swapped back to your real data."></textarea>
+      <div class="out" id="aiOut" style="border-top:1px solid var(--border);min-height:140px" data-empty="Restored answer appears here."></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2>Mapping</h2><span class="summary">Kept in memory for this tab only</span></div>
+      <div class="tablewrap" id="mapWrap"></div>
+    </section>
+  </div>
+
+  <details class="card section" id="settingsBox">
+    <summary>Settings <span class="muted">— always / never redact lists</span></summary>
+    <div class="settings">
+      <div>
+        <label class="lbl" for="denyList">Always redact</label>
+        <p class="help">One term per line. Inflected forms (e.g. «Асанова», «Асановго») are matched too. Optional type prefix: <span class="kbd">ORG: Northwind</span>, <span class="kbd">PERSON: Aibek</span>.</p>
+        <textarea id="denyList" spellcheck="false"></textarea>
+      </div>
+      <div>
+        <label class="lbl" for="allowList">Never redact</label>
+        <p class="help">Terms that should stay visible even if detected (public names, product names, your own city…).</p>
+        <textarea id="allowList" spellcheck="false"></textarea>
+      </div>
+    </div>
+    <div class="row">
+      <label><input type="checkbox" id="remember"> Remember lists and settings in this browser (prompts are never stored)</label>
+      <button class="btn" id="resetSettings">Reset to defaults</button>
+    </div>
+  </details>
+
+  <footer>Everything runs on this device. Close the tab to erase the session mapping.</footer>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+'use strict';
+
+/* ============================== Categories ============================== */
+const TYPES = {
+  PERSON:      {label:'Names',               g:'id',      on:true},
+  ORG:         {label:'Organizations',       g:'id',      on:true},
+  ADDRESS:     {label:'Street addresses',    g:'id',      on:true},
+  LOCATION:    {label:'Cities & places',     g:'id',      on:false},
+  EMAIL:       {label:'Emails',              g:'contact', on:true},
+  PHONE:       {label:'Phones',              g:'contact', on:true},
+  PIN:         {label:'Personal PIN (ПИН)',  g:'gov',     on:true},
+  TAX_ID:      {label:'Company INN / TIN',   g:'gov',     on:true},
+  PASSPORT:    {label:'Passport / ID card',  g:'gov',     on:true},
+  DOB:         {label:'Birth dates',         g:'gov',     on:true},
+  PLATE:       {label:'Car plates',          g:'gov',     on:true},
+  CARD:        {label:'Bank cards',          g:'fin',     on:true},
+  BANK_ACCOUNT:{label:'Bank accounts',       g:'fin',     on:true},
+  IBAN:        {label:'IBAN',                g:'fin',     on:true},
+  CRYPTO:      {label:'Crypto wallets',      g:'fin',     on:true},
+  API_KEY:     {label:'API keys & tokens',   g:'secret',  on:true},
+  PASSWORD:    {label:'Passwords',           g:'secret',  on:true},
+  PRIVATE_KEY: {label:'Private keys',        g:'secret',  on:true},
+  CONN_STRING: {label:'DB connection URLs',  g:'secret',  on:true},
+  SECRET:      {label:'Random-looking secrets', g:'secret', on:true},
+  IP:          {label:'IP addresses',        g:'net',     on:true},
+  MAC:         {label:'MAC addresses',       g:'net',     on:true},
+  CUSTOM:      {label:'Your terms',          g:'custom',  on:true},
+};
+const TAG = {CUSTOM:'PRIVATE'};
+
+/* ============================== Helpers ============================== */
+const $ = s => document.querySelector(s);
+const escRe = s => s.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&');
+const isCyr = s => /\p{Script=Cyrillic}/u.test(s);
+const NB = String.raw`(?<![\p{L}\p{N}_])`, NA = String.raw`(?![\p{L}\p{N}_])`;
+const TOK = String.raw`\p{Lu}\p{Ll}+(?:[-'’]\p{L}\p{Ll}*)*`;
+
+function luhn(d){let s=0,alt=false;for(let i=d.length-1;i>=0;i--){let n=+d[i];if(alt){n*=2;if(n>9)n-=9}s+=n;alt=!alt}return s%10===0}
+function ibanValid(s){
+  s=s.replace(/\s/g,'').toUpperCase(); if(s.length<15||s.length>34||!/^[A-Z]{2}\d{2}[A-Z0-9]+$/.test(s)) return false;
+  let m=0; for(const ch of s.slice(4)+s.slice(0,4)){ const v=/\d/.test(ch)?ch:String(ch.charCodeAt(0)-55); for(const c of v) m=(m*10+(+c))%97; }
+  return m===1;
+}
+function ibanRefine(v){ for(let e=v.length;e>=15;e--){ if(/[A-Z0-9]/.test(v[e-1])){ const p=v.slice(0,e); if(ibanValid(p)) return p; } } return null; }
+function entropy(s){const f={};for(const c of s)f[c]=(f[c]||0)+1;let e=0;for(const k in f){const p=f[k]/s.length;e-=p*Math.log2(p)}return e}
+function ipv6ok(v){
+  if((v.match(/::/g)||[]).length>1) return false;
+  const parts=v.split(':'), groups=parts.filter(Boolean);
+  if(groups.length<2||parts.length>9) return false;
+  if(!v.includes('::')&&parts.length!==8) return false;
+  return groups.every(g=>g.length<=4) && groups.some(g=>/[a-f]/i.test(g)||g.length>=3);
+}
+
+/* Kyrgyz / Russian case endings, used to match inflected forms of known names and terms */
+const SUFFIXES = ('а у ом ой ою е ы и ю я ем ей ым ых ге ке га ка го ко гө кө дин дын дун дүн нин нын нун нүн тин тын тун түн ' +
+  'ди ды ду дү ни ны ну нү ти ты ту тү дан ден дон дөн тан тен тон төн нан нен нон нөн да де до дө та те то тө').split(' ');
+const SUFFIX_RE = [...SUFFIXES].sort((a,b)=>b.length-a.length).join('|');
+
+/* ============================== Name knowledge ============================== */
+const FIRST = new Set((
+  // Kyrgyz (Cyrillic)
+  'Айбек Азамат Алмаз Алмазбек Алтынбек Асан Бакыт Бакытбек Бектур Болот Данияр Жаныбек Жоомарт Замир Илим Канат Кубат Кубанычбек ' +
+  'Мирлан Мирбек Нурбек Нурлан Нурсултан Санжар Темирлан Талант Тимур Улан Урмат Эмиль Эрлан Эрмек Эльдар Адилет Арсен Медер Максат ' +
+  'Марат Руслан Чынгыз Чингиз Акылбек Айдар Бекзат Жыргалбек Нурдин Садыр Таалай Темир Улукбек Эркин Курманбек Жеңиш Кайрат Мелис ' +
+  'Нурэл Самат Султан Азиз Бахтияр Байэл Бекжан Бектен Канатбек Медербек Ислам Исмаил Рамис Ринат Атай Жусуп Мухаммед Абдулла ' +
+  'Айгерим Айгуль Айжан Айнура Айпери Айсулуу Айдана Акмарал Асель Асел Бермет Бегимай Гулназ Гульнара Динара Жылдыз Жибек Жамиля ' +
+  'Зарина Калыйман Мээрим Назгуль Нургуль Нуриза Сезим Толгонай Чолпон Эльмира Элнура Алина Аида Айсана Камила Мадина Салтанат ' +
+  'Чынара Чинара Гулзат Бактыгуль Мариям Мерим Айзада Айбийке Нурайым Аселя Айжамал Венера Гулмира Назира Перизат Самара Уулжан ' +
+  // Russian (Cyrillic)
+  'Александр Алексей Андрей Анна Антон Артём Артем Валентина Виктор Владимир Дмитрий Евгений Екатерина Елена Иван Игорь Ирина Мария ' +
+  'Максим Михаил Наталья Николай Ольга Павел Роман Светлана Сергей Татьяна Юлия Юрий Ксения Дарья Олег Никита Кирилл Денис Илья ' +
+  'Анастасия Людмила Галина Константин Василий Пётр Петр Григорий Оксана Вадим Валерий Евгения Марина Полина Софья Вячеслав ' +
+  // Latin transliterations
+  'Aibek Aybek Azamat Almaz Almazbek Bakyt Bolot Daniyar Kanat Kubat Mirlan Nurlan Nursultan Talant Timur Ulan Urmat Emil Erlan Ermek ' +
+  'Eldar Adilet Arsen Meder Maksat Marat Ruslan Chyngyz Chingiz Aidar Aigerim Aigul Aizhan Ainura Aiperi Aisuluu Asel Bermet Begimai ' +
+  'Gulnaz Gulnara Dinara Zhyldyz Jyldyz Zhibek Zarina Meerim Nazgul Nurgul Sezim Tolgonai Cholpon Elmira Elnura Aida Kamila Madina ' +
+  'Saltanat Chynara Kairat Sultan Samat Temirlan Sanzhar Bektur Nurbek Mirbek Ainura Aidana ' +
+  // Common English
+  'John Michael David James Robert William Thomas Daniel Matthew Andrew Joseph Christopher Mary Jennifer Elizabeth Sarah Jessica ' +
+  'Emily Emma Olivia Sophia Anna Maria Alexander Alex Peter Paul George Kevin Brian Laura Linda Susan Karen Nancy Steven Richard'
+).split(/\s+/));
+const NOT_NAMES = new Set(('Кыргызстан Кыргызстана Бишкек Бишкеке Россия Москва Казахстан Узбекистан Ош Google Microsoft Apple Amazon ' +
+  'Telegram WhatsApp Python Java Excel Word').split(/\s+/));
+
+function firstLike(t){
+  if (FIRST.has(t)) return true;
+  if (/['’]s$/.test(t) && FIRST.has(t.slice(0,-2))) return true;
+  for (const suf of SUFFIXES){
+    if (t.length > suf.length+2 && t.endsWith(suf)){
+      const stem = t.slice(0,-suf.length);
+      if (FIRST.has(stem) || FIRST.has(stem+'а') || FIRST.has(stem+'я')) return true;
+    }
+  }
+  return false;
+}
+function baseForm(t){   // «Айбека» -> «Айбек», «Динарой» -> «Динара»; unknown words are returned unchanged
+  if (FIRST.has(t)) return t;
+  for (const suf of SUFFIXES){
+    if (t.length > suf.length+2 && t.endsWith(suf)){
+      const stem = t.slice(0,-suf.length);
+      for (const c of [stem, stem+'а', stem+'я']) if (FIRST.has(c)) return c;
+    }
+  }
+  return t;
+}
+const PATRO_CYR = /(?:ович|евич|ьич|овна|евна|ична|инична)(?:а|у|ем|ом|е|ы|ой|ою)?$/;
+const PATRO_LAT = /(?:ovich|evich|ovna|evna|ichna)$/;
+const SURNAME_CYR = /(?:(?:ов|ев|ёв|ин|ын)(?:а|у|ым|ом|ой|ою|ых|е|га|ка|го|ко|дун|дын|нун|тун|ду|ну|дан|дон|тан|тон|до|то)?|(?:ск|цк)(?:ий|ая|ого|ому|им|ом|ой|ую))$/;
+const SURNAME_LAT = /(?:ov|ev|yev|ova|eva|yeva|sky|skiy|skaya)$/;
+/* 0 = not a name, 2 = looks like a surname, 3 = first name or patronymic (strong) */
+function nameKind(t){
+  t = t.replace(/['’]s$/, '');
+  if (NOT_NAMES.has(t)) return 0;
+  const cyr = isCyr(t);
+  if (firstLike(t)) return 3;
+  if (cyr ? PATRO_CYR.test(t) : PATRO_LAT.test(t)) return 3;
+  if (t.length >= 5 && (cyr ? /(?:бек|гүл|гуль|гул|айым)$/.test(t) : /(?:bek|gul)$/.test(t))) return 3;
+  if (t.length >= 5 && (cyr ? SURNAME_CYR.test(t) : SURNAME_LAT.test(t))) return 2;
+  return 0;
+}
+
+/* ============================== Pattern rules ============================== */
+const HOUSE = String.raw`(?:(?:д\.|дом|үй|№|house|bldg\.?)\s*)?\d+\p{L}?(?:\s*[\/-]\s*\d+\p{L}?)?`;
+const UNIT  = String.raw`(?:,?\s*(?:кв\.?|квартира|оф\.?|офис|apt\.?|suite|unit|бөлмө)\s*\d+\p{L}?)?`;
+const lastWordKind = v => nameKind((v.match(/\p{L}[\p{L}'’-]*/gu)||['']).pop());
+const firstWordKind = v => nameKind((v.match(/\p{L}[\p{L}'’-]*/gu)||[''])[0]);
+
+const RULES = [
+  // ---- secrets
+  {type:'PRIVATE_KEY', prio:100, re:/-----BEGIN[A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END[A-Z0-9 ]*PRIVATE KEY-----/g},
+  {type:'CONN_STRING', prio:95, trim:true, re:/\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|amqps?|mssql|sqlserver|clickhouse|jdbc:[a-z0-9]+):\/\/[^\s'"<>`]+/gi},
+  {type:'API_KEY', prio:94, re:/(?<![A-Za-z0-9_-])(?:sk-ant-[A-Za-z0-9_-]{20,}|sk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{20,}|A(?:KIA|SIA)[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|glpat-[A-Za-z0-9_-]{20,}|xox[abprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|[rsp]k_(?:live|test)_[0-9A-Za-z]{20,}|hf_[A-Za-z0-9]{30,}|npm_[A-Za-z0-9]{36}|SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}|\d{8,10}:AA[A-Za-z0-9_-]{33})(?![A-Za-z0-9_-])/g},
+  {type:'API_KEY', prio:93, re:/(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g},
+  {type:'API_KEY', prio:92, group:1, re:/\bBearer\s+([A-Za-z0-9._~+\/-]{16,}=*)/gd},
+  {type:'PASSWORD', prio:91, group:1, re:new RegExp(String.raw`(?<![\p{L}\p{N}])[\p{L}\p{N}_.-]*?(?:password|passwd|passphrase|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|credentials?|пароль|паролем|сырсөз|пин-?код|pin[_ -]?code)["']?\s*(?:[:=]|=>|:=)\s*["'\x60]?([^\s"'\x60,;]{3,})`, 'giud')},
+  {type:'PASSWORD', prio:91, group:1, re:new RegExp(String.raw`(?<![\p{L}\p{N}])(?:password|passphrase|пароль|сырсөз|пин-?код)\s+(?:is|это|—|–|-)\s+["'\x60]?([^\s"'\x60,;]{3,})`, 'giud')},
+  {type:'PASSWORD', prio:90, group:1, re:/[?&#;](?:access_token|refresh_token|id_token|token|api_?key|key|sig|signature|password|passwd|pass|pwd|secret|client_secret|auth|code)=([^&\s#"'<>]{4,})/gid},
+  {type:'PASSWORD', prio:90, group:1, re:/\b[a-z][a-z0-9+.-]*:\/\/[^\s:@\/]+:([^\s@\/]+)@/gid},
+  // ---- contact
+  {type:'EMAIL', prio:80, re:/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}/gu},
+  {type:'PHONE', prio:70, re:/(?<![\w+])(?:\+\s?996|996|0)[\s()-]*[2-9](?:[\s()-]*\d){8}(?!\d)/g},
+  {type:'PHONE', prio:69, re:/(?<![\w+])\+(?!\s?996)[1-9]\d{0,2}(?:[\s()-]*\d){7,12}(?!\d)/g},
+  {type:'PHONE', prio:68, group:1, re:/(?:тел\.?|телефон\p{L}*|моб\.?|phone|tel\.?|mobile|whatsapp|ватсап|telegram|телеграм)\s*[:№#]?\s*(\+?\d[\d\s()-]{5,16}\d)/giud},
+  // ---- Kyrgyz government IDs
+  {type:'PIN', prio:86, re:/(?<!\d)[12](?:0[1-9]|[12]\d|3[01])(?:0[1-9]|1[0-2])(?:19|20)\d{2}\d{5}(?!\d)/g},
+  {type:'TAX_ID', prio:84, re:/(?<!\d)0\d{13}(?!\d)/g},
+  {type:'TAX_ID', prio:83, group:1, re:/(?:ИНН|INN|TIN|ПИН|PIN|ЖИН|СТИ)\s*[:№#]?\s*(\d{9,14})(?!\d)/gud},
+  {type:'PASSPORT', prio:85, re:/(?<![A-Za-z0-9])(?:ID|AN|AC|AP|PE)\s?\d{7}(?!\d)/g},
+  {type:'PASSPORT', prio:84, group:1, re:/(?:[Пп]аспорт\p{L}*|[Pp]assport|ID[- ]?(?:card|карт\p{L}*))(?:\s*(?:серии|series|номер|number|[Nn]o\.?|№|#))?\s*:?\s*([A-ZА-Я]{1,2}\s?\d{6,9})(?!\d)/gud},
+  {type:'DOB', prio:82, group:1, re:/(?:дата\s+рождения|д\.\s?р\.|г\.\s?р\.|туулган\s+(?:күнү|жылы|датасы)|date\s+of\s+birth|DOB|born(?:\s+on)?|родил(?:ся|ась))\s*[:\-–—]?\s*(\d{1,2}[./-]\d{1,2}[./-](?:\d{4}|\d{2})|\d{4}-\d{2}-\d{2})(?!\d)/giud},
+  {type:'PLATE', prio:80, re:/(?<![A-Za-z0-9])\d{2}\s?KG\s?\d{3}\s?[A-Z]{3}(?![A-Za-z0-9])/g},
+  // ---- financial
+  {type:'CARD', prio:78, re:/(?<![\d-])(?:\d[ -]?){12,18}\d(?![\d-])/g, validate:v=>{const d=v.replace(/\D/g,'');return d.length>=13&&d.length<=19&&/^[2-69]/.test(d)&&luhn(d)}},
+  {type:'CARD', prio:77, group:1, re:/(?:карт\p{L}*|card|кредитк\p{L}*|elcart|visa|mastercard)\s*(?:№|no\.?|#|number|номер)?\s*:?\s*((?:\d[ -]?){15}\d)(?![\d-])/giud},
+  {type:'IBAN', prio:77, re:/(?<![A-Z0-9])[A-Z]{2}\d{2}(?: ?[A-Z0-9]){11,30}(?![A-Z0-9])/g, refine:ibanRefine},
+  {type:'BANK_ACCOUNT', prio:76, group:1, re:/(?:р\/с|р\/сч|расч[её]тн\p{L}*\s+сч[её]т\p{L}*|лицев\p{L}*\s+сч[её]т\p{L}*|сч[её]т\p{L}*|account(?:\s+(?:no\.?|number|#))?|acct\.?|эсеп\p{L}*)\s*(?:№|no\.?|#)?\s*:?\s*(\d[\d ]{8,30}\d)/giud},
+  {type:'CRYPTO', prio:75, re:/(?<![A-Za-z0-9])(?:bc1[a-z0-9]{25,62}|0x[a-fA-F0-9]{40}|T[1-9A-HJ-NP-Za-km-z]{33}|[13][1-9A-HJ-NP-Za-km-z]{25,34})(?![A-Za-z0-9])/g, validate:v=>!/^[13T]/.test(v)||(/[a-z]/.test(v)&&/[A-Z]/.test(v)&&/\d/.test(v))},
+  // ---- addresses & organizations
+  {type:'ADDRESS', prio:66, validate:v=>/\d/.test(v), re:new RegExp(String.raw`(?<![\p{L}\p{N}])(?:\d{1,5}\s+)?\p{Lu}[\p{L}'’.-]+(?:\s+\p{Lu}[\p{L}'’.-]+){0,2}\s+(?:көчөсү|көч\.|проспектиси|бульвары|кичи району|[Ss]treet|[Ss]tr?\.|[Aa]venue|[Aa]ve\.?|[Rr]oad|[Rr]d\.|[Bb]oulevard|[Bb]lvd\.?|[Ll]ane|ул\.|пр\.|пр-т|улица|проспект)(?:\s*,?\s*${HOUSE})?${UNIT}`, 'gu')},
+  {type:'ADDRESS', prio:65, re:new RegExp(String.raw`(?<![\p{L}])(?:ул\.|улица|пр\.|пр-т|просп\.|проспект|бул\.|б-р|бульвар|пер\.|переулок|мкр\.?|микрорайон|м-н|ж\/м|жилмассив|ж\/к|кв-л|квартал|көч\.)\s*[\p{L}\p{N}"«»'’ .-]{1,40}?,?\s*${HOUSE}${UNIT}`, 'giu')},
+  {type:'ORG', prio:64, re:/(?<![\p{L}])(?:ОсОО|ООО|ОАО|ЗАО|ПАО|АО|ОФ|ОО|ЖЧК|ААК|ЖАК|LLC|LLP|JSC|CJSC|Ltd\.?)\s*[«"“„'][^»"”“'\n]{1,60}[»"”“']/gu},
+  {type:'ORG', prio:63, re:/(?<![\p{L}])ИП\s+\p{Lu}\p{Ll}+(?:\s+(?:\p{Lu}\p{Ll}+|\p{Lu}\.\s?(?:\p{Lu}\.)?)){0,2}/gu},
+  {type:'ORG', prio:62, re:/(?<![\p{L}\p{N}])\p{Lu}[\p{L}\p{N}&'-]*(?:\s+\p{Lu}[\p{L}\p{N}&'-]*){0,3}\s+(?:LLC|L\.L\.C\.|Ltd\.?|Limited|Inc\.?|Corp\.?|Corporation|GmbH|LLP|PLC|JSC|Co\.)(?![\p{L}])/gu},
+  // ---- network
+  {type:'MAC', prio:61, re:/(?<![\w:-])(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}(?![\w:-])/g},
+  {type:'IP', prio:60, re:/(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?!\d|\.\d)/g, validate:v=>v.split('.').every(o=>+o<=255&&(o.length===1||o[0]!=='0'))},
+  {type:'IP', prio:60, re:/(?<![\w:])(?:[A-Fa-f0-9]{0,4}:){2,8}[A-Fa-f0-9]{0,4}(?![\w:])/g, validate:ipv6ok},
+  // ---- names with strong structure (beat the statistical model when they disagree)
+  {type:'PERSON', prio:57, re:new RegExp(String.raw`${NB}${TOK}[ \t]+(?:уулу|кызы|uulu|kyzy|kyzi|ulu)(?:[ \t]+${TOK})?${NA}`, 'gu')},
+  {type:'PERSON', prio:56, re:new RegExp(String.raw`${NB}\p{Lu}\.[ \t]?\p{Lu}\.[ \t]?${TOK}${NA}`, 'gu')},
+  {type:'PERSON', prio:56, re:new RegExp(String.raw`${NB}${TOK}[ \t]+\p{Lu}\.[ \t]?\p{Lu}\.`, 'gu')},
+  {type:'PERSON', prio:54, re:new RegExp(String.raw`${NB}\p{Lu}\.[ \t]?${TOK}${NA}`, 'gu'), validate:v=>lastWordKind(v)>0},
+  {type:'PERSON', prio:54, re:new RegExp(String.raw`${NB}${TOK}[ \t]+\p{Lu}\.(?![\p{L}])`, 'gu'), validate:v=>firstWordKind(v)>0},
+  {type:'PERSON', prio:54, group:1, re:new RegExp(String.raw`(?<![\p{L}])(?:Mr|Mrs|Ms|Mx|Dr|Prof|г-н|г-жа|господин|госпожа|гражданин|гражданка)\.?[ \t]+(${TOK}(?:[ \t]+${TOK})?)`, 'gud')},
+  {type:'PERSON', prio:54, group:1, re:new RegExp(String.raw`${NB}(${TOK})[ \t]+(?:байке|эже|эжеке|агай|апа|ата|мырза|айым)${NA}`, 'gud')},
+  // ---- catch-all for unknown tokens / keys (lowest priority)
+  {type:'SECRET', prio:30, re:/(?<![A-Za-z0-9+\/_=-])[A-Za-z0-9+\/_-]{24,}={0,2}(?![A-Za-z0-9+\/_=-])/g,
+   validate:v=>/[a-z]/.test(v)&&/[A-Z]/.test(v)&&(v.match(/\d/g)||[]).length>=3&&entropy(v)>=3.7&&!/^(?:[A-Za-z]+[\/_-])+[A-Za-z0-9]+$/.test(v)},
+];
+
+function runRule(rule, text, out, src='rule'){
+  const re = rule.re; re.lastIndex = 0; let m;
+  while ((m = re.exec(text))){
+    if (m[0].length === 0){ re.lastIndex++; continue; }
+    let s, e;
+    if (rule.group){ const ix = m.indices && m.indices[rule.group]; if (!ix) continue; [s,e] = ix; }
+    else { s = m.index; e = s + m[0].length; }
+    let v = text.slice(s,e);
+    if (rule.trim){ const t = v.replace(/[.,;:!?)\]}'"»]+$/,''); e -= v.length - t.length; v = t; }
+    if (rule.refine){ const r = rule.refine(v); if (!r) continue; e = s + r.length; v = r; }
+    if (rule.validate && !rule.validate(v)) continue;
+    const lt = v.length - v.trimStart().length, rt = v.length - v.trimEnd().length;
+    s += lt; e -= rt;
+    if (e > s) out.push({start:s, end:e, type:rule.type, prio:rule.prio, src});
+  }
+}
+
+/* Sequences of capitalised words: keep runs that contain a known first name / patronymic,
+   or ≥2 words where one looks like a surname (Асанов Айбек, Aibek Asanov, Иванов Иван Иванович). */
+const RE_CAPSEQ = new RegExp(`${NB}${TOK}(?:[ \\t]+${TOK}){0,3}${NA}`, 'gu');
+const RE_TOKEN = new RegExp(TOK, 'gu');
+function detectNameRuns(text, out){
+  RE_CAPSEQ.lastIndex = 0; let m;
+  while ((m = RE_CAPSEQ.exec(text))){
+    const toks = []; let t; RE_TOKEN.lastIndex = 0;
+    while ((t = RE_TOKEN.exec(m[0]))) toks.push({s:m.index+t.index, e:m.index+t.index+t[0].length, w:t[0], k:nameKind(t[0])});
+    // An unknown capitalised word next to a surname is probably the first name ("Бекболот Жумабаев"),
+    // unless it is just the first word of a sentence ("Вчера Жумабаев пришёл").
+    const sentenceStart = x => /(?:^|[.!?…]\s*|\n\s*)$/.test(text.slice(Math.max(0, x.s - 4), x.s));
+    for (let i = 0; i < toks.length; i++){
+      if (toks[i].k !== 2) continue;
+      const L = toks[i-1], R = toks[i+1];
+      if (L && !L.k && !NOT_NAMES.has(L.w) && !sentenceStart(L)) L.k = 1;
+      if (R && !R.k && !NOT_NAMES.has(R.w)) R.k = 1;
+    }
+    for (let i = 0; i < toks.length;){
+      if (!toks[i].k){ i++; continue; }
+      let j = i; while (j+1 < toks.length && toks[j+1].k) j++;
+      // "John Carter", "Aibek Smith": a known first name followed by one more capitalised word
+      if (toks[j].k === 3 && FIRST.has(toks[j].w) && j+1 < toks.length && !NOT_NAMES.has(toks[j+1].w)) j++;
+      const run = toks.slice(i, j+1);
+      const patro = run.some(x => PATRO_CYR.test(x.w) || PATRO_LAT.test(x.w));
+      let end = run[run.length-1].e;
+      if (/['’]s$/.test(run[run.length-1].w)) end -= 2;   // keep the possessive outside the placeholder
+      if (run.some(x => x.k === 3) || (run.length >= 2 && run.some(x => x.k === 2)))
+        out.push({start:run[0].s, end, type:'PERSON', prio: patro ? 56 : 50, src:'names'});
+      i = j+1;
+    }
+  }
+}
+
+/* Once a person is found, also catch later bare mentions of their first/last name (incl. inflections). */
+function propagateNames(text, spans){
+  const seen = new Set(), extra = [];
+  for (const s of spans){
+    if (s.type !== 'PERSON') continue;
+    for (const w of text.slice(s.start, s.end).split(/\s+/)){
+      const t = w.replace(/['’]s$/,'');
+      if (t.length < 3 || t.includes('.') || /^(?:уулу|кызы|uulu|kyzy|kyzi|ulu)$/i.test(t) || !/^\p{Lu}/u.test(t) || seen.has(t)) continue;
+      seen.add(t);
+      const suffix = isCyr(t) ? `(?:${SUFFIX_RE})?` : `(?:['’]s)?`;
+      runRule({type:'PERSON', prio:48, re:new RegExp(NB + escRe(t) + suffix + NA, 'gu')}, text, extra, 'propagated');
+    }
+  }
+  spans.push(...extra);
+}
+
+/* ============================== Lists ============================== */
+const DEFAULT_DENY = `# One term per line. Lines starting with # are ignored.
+# Optional type prefix, e.g.:
+# ORG: Northwind Trading
+# PERSON: Aibek Asanov
+`;
+const DEFAULT_ALLOW = `Kyrgyzstan
+Kyrgyz Republic
+Кыргызстан
+Кыргызская Республика
+Кыргыз Республикасы
+Киргизия
+`;
+function parseList(str){
+  return str.split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('#')).map(l => {
+    const m = l.match(/^([A-Z_]+)\s*:\s*(.+)$/);
+    return (m && TYPES[m[1]]) ? {type:m[1], term:m[2].trim()} : {type:'CUSTOM', term:l};
+  });
+}
+function termRegex(term){
+  const src = escRe(term).replace(/\s+/g, '\\s+');
+  const suffix = (isCyr(term) && /\p{L}$/u.test(term)) ? `(?:${SUFFIX_RE})?` : (/[A-Za-z]$/.test(term) ? `(?:['’]s)?` : '');
+  const pre = /^[\p{L}\p{N}_]/u.test(term) ? NB : '', post = /[\p{L}\p{N}_]$/u.test(term) ? NA : '';
+  return new RegExp(pre + src + suffix + post, 'giu');
+}
+
+/* ============================== Detection pipeline ============================== */
+function detect(text, opts){
+  let spans = [];
+  for (const r of RULES) runRule(r, text, spans);
+  detectNameRuns(text, spans);
+  for (const t of [...opts.deny, ...opts.session]) runRule({type:t.type, prio:99, re:termRegex(t.term)}, text, spans, 'list');
+  if (opts.ner) spans.push(...opts.ner);
+  propagateNames(text, spans);
+  // never-redact list
+  const allowSet = new Set(opts.allow.map(a => a.term.toLowerCase()));
+  const allowRanges = [];
+  for (const a of opts.allow){ const re = termRegex(a.term); let m; while ((m = re.exec(text))) allowRanges.push([m.index, m.index + m[0].length]); }
+  spans = spans.filter(s => s.prio >= 99 || (!allowSet.has(text.slice(s.start,s.end).toLowerCase()) && !allowRanges.some(([a,b]) => s.start >= a && s.end <= b)));
+  return spans;
+}
+function resolve(spans){
+  const sorted = [...spans].sort((a,b) => b.prio - a.prio || (b.end-b.start) - (a.end-a.start) || a.start - b.start);
+  const kept = [];
+  for (const s of sorted) if (!kept.some(k => s.start < k.end && k.start < s.end)) kept.push(s);
+  return kept.sort((a,b) => a.start - b.start);
+}
+
+/* ============================== Entities & fake values ============================== */
+function norm(type, v){
+  if (type === 'PHONE'){ let d = v.replace(/\D/g,''); if (d.startsWith('996') && d.length === 12) d = '0' + d.slice(3); return d; }
+  if (['CARD','PIN','TAX_ID','BANK_ACCOUNT','IBAN','PASSPORT','PLATE'].includes(type)) return v.replace(/[\s-]/g,'').toUpperCase();
+  return v.toLowerCase().replace(/\s+/g,' ').replace(/['’]s$/,'').trim();
+}
+function personTokens(v){
+  return v.toLowerCase().split(/\s+/).map(t => t.replace(/['’]s$/,'').replace(/[.,]$/,''))
+    .filter(t => t.length >= 3 && !t.includes('.') && !/^(?:уулу|кызы|uulu|kyzy|kyzi|ulu)$/.test(t));
+}
+function tokEq(a,b){
+  if (a === b) return true;
+  const min = Math.min(a.length,b.length); if (min < 4) return false;
+  if ((a.startsWith(b) || b.startsWith(a)) && Math.abs(a.length-b.length) <= 4) return true;
+  let p = 0; while (p < min && a[p] === b[p]) p++;
+  return p >= min - 1 && Math.abs(a.length-b.length) <= 3;
+}
+function linkPerson(tokens, pool){
+  if (!tokens.length) return null;
+  const persons = pool.filter(e => e.type === 'PERSON' && e.tokens.length);
+  const sub = persons.filter(e => tokens.every(t => e.tokens.some(u => tokEq(t,u))));
+  if (sub.length === 1) return sub[0];
+  if (sub.length > 1) return null;
+  const sup = persons.filter(e => e.tokens.every(u => tokens.some(t => tokEq(t,u))));
+  if (sup.length === 1){ for (const t of tokens) if (!sup[0].tokens.some(u => tokEq(t,u))) sup[0].tokens.push(t); return sup[0]; }
+  return null;
+}
+
+function hash(s){let h=2166136261;for(const c of s){h^=c.codePointAt(0);h=Math.imul(h,16777619)}return h>>>0}
+function rng(seed){return()=>{seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const CYR_UP='АБВГДЕЖЗИКЛМНОПРСТУФХЧШЭЮЯ', CYR_LO=CYR_UP.toLowerCase();
+function shapeFake(v, seed, keep=0){
+  const r = rng(seed); let out = v.slice(0,keep);
+  for (const c of v.slice(keep)){
+    const pick = s => s[Math.floor(r()*s.length)];
+    if (/[0-9]/.test(c)) out += pick('0123456789');
+    else if (/[A-Z]/.test(c)) out += pick('ABCDEFGHIJKLMNOPQRSTUVWXYZ');
+    else if (/[a-z]/.test(c)) out += pick('abcdefghijklmnopqrstuvwxyz');
+    else if (/\p{Lu}/u.test(c)) out += pick(CYR_UP);
+    else if (/\p{Ll}/u.test(c)) out += pick(CYR_LO);
+    else out += c;
+  }
+  return out;
+}
+const POOL = {
+  latFirst:['Alex','Jordan','Taylor','Morgan','Casey','Riley','Jamie','Avery','Quinn','Robin','Sam','Kim'],
+  latLast:['Carter','Bennett','Hayes','Foster','Reed','Parker','Ellis','Brooks','Wells','Grant','Lane','Shaw'],
+  cyrFirst:['Тимур','Арман','Данияр','Эрик','Самат','Аскар','Бекжан','Элдос','Айдана','Камила','Сабина','Алия'],
+  cyrLast:['Касымов','Токтосунов','Сарыбаев','Иманалиев','Жумабеков','Абдыкеримов','Мамытов','Орозбаев','Турдубаев','Кенжебаев','Байзаков','Чотонов'],
+  latOrg:['Northwind LLC','Contoso Ltd','Fabrikam Inc','Tailspin LLC','Litware Ltd','Adatum Corp','Proseware Inc','Woodgrove Ltd'],
+  cyrOrg:['ОсОО «Альфа Трейд»','ОсОО «Бета Групп»','ОсОО «Гамма Сервис»','ОсОО «Дельта Плюс»','ОсОО «Сигма Строй»','ОсОО «Омега Логистик»','ОсОО «Каппа Агро»','ОсОО «Зета Финанс»'],
+  latLoc:['Springfield','Riverton','Lakewood','Fairview','Greenville','Madison'],
+  cyrLoc:['Ак-Суу','Кара-Таш','Жаңы-Жер','Сары-Булак','Таш-Дөбө','Кок-Жар'],
+};
+const cyc = (arr, i) => arr[i % arr.length] + (i >= arr.length ? ' ' + (Math.floor(i/arr.length)+1) : '');
+const pad = (n, w) => String(n).padStart(w, '0');
+function makeFake(type, n, orig, k){
+  const i = n - 1 + k*7, cyr = isCyr(orig), seed = hash(type + n + ':' + k);
+  switch (type){
+    case 'PERSON': {
+      const words = orig.split(/\s+/).filter(w => !/^(?:уулу|кызы|uulu|kyzy|kyzi|ulu)$/i.test(w) && !/\./.test(w));
+      const F = cyr ? POOL.cyrFirst : POOL.latFirst, L = cyr ? POOL.cyrLast : POOL.latLast;
+      const first = F[i % F.length], last = L[(i + Math.floor(i / F.length)) % L.length];
+      if (words.length <= 1) return nameKind(words[0]||'') === 2 ? last : first;
+      return nameKind(words[0]) === 2 ? `${last} ${first}` : `${first} ${last}`;
+    }
+    case 'ORG': return cyc(cyr ? POOL.cyrOrg : POOL.latOrg, i);
+    case 'LOCATION': return cyc(cyr ? POOL.cyrLoc : POOL.latLoc, i);
+    case 'ADDRESS': return cyr ? `ул. Примерная, ${n+k*50}` : `${n+k*50} Example Street`;
+    case 'EMAIL': return `user${n+k*100}@example.com`;
+    case 'PHONE': return `+996 700 100 ${pad((n+k*100)%1000,3)}`;
+    case 'PIN': return `20101199000${pad((n+k*100)%1000,3)}`;
+    case 'TAX_ID': return `0000000000${pad((n+k*100)%10000,4)}`;
+    case 'PASSPORT': return `ID${9000000 + n + k*100}`;
+    case 'DOB': return `${pad(1 + (i%28),2)}.01.1990`;
+    case 'PLATE': return `01 KG ${pad((n+k*100)%1000,3)} AAA`;
+    case 'CARD': { const base = '400000000000' + pad((n+k*100)%1000,3); for (let d=0; d<10; d++) if (luhn(base+d)) return (base+d).replace(/(\d{4})(?=\d)/g,'$1 '); return base+'0'; }
+    case 'IP': return orig.includes(':') ? `fd00::${(n+k*100).toString(16)}` : `10.0.0.${(n+k*100)%255}`;
+    case 'MAC': return `02:00:00:00:00:${pad(((n+k*100)%256).toString(16),2)}`;
+    case 'CUSTOM': return `[${TAG.CUSTOM}_${n}]`;
+    case 'PRIVATE_KEY': { const lines = orig.split('\n'); return [lines[0], shapeFake(lines.slice(1,-1).join('\n'), seed), lines[lines.length-1]].join('\n'); }
+    default: {
+      const keep = (orig.match(/^(?:sk-ant-|sk-proj-|sk-|AKIA|ASIA|gh[pousr]_|github_pat_|glpat-|xox[a-z]-|AIza|hf_|npm_|eyJ|0x|bc1|[a-z][a-z0-9+.]*:\/\/)/)||[''])[0].length;
+      return shapeFake(orig, seed, keep);
+    }
+  }
+}
+
+/* ============================== Session state ============================== */
+const state = {
+  committed: [],        // entities that have been copied out (stable numbering for restore)
+  counters: {},         // type -> highest committed number
+  temp: [],             // entities only seen in the current draft
+  tempCounters: {},
+  ignored: new Set(),   // entity keys the user chose to keep visible
+  session: [],          // manual "redact selection" terms
+  mode: 'placeholder',
+  disabled: new Set(Object.keys(TYPES).filter(t => !TYPES[t].on)),
+  lastOutput: '',
+  current: [],          // entities present in the current output
+};
+const allEntities = () => [...state.committed, ...state.temp];
+function entityFor(span, value, text){
+  const key = span.type + '|' + norm(span.type, value);
+  const pool = allEntities();
+  let e = pool.find(x => x.aliases.has(key));
+  if (!e && span.type === 'PERSON') e = linkPerson(personTokens(value), pool);
+  if (!e){
+    const n = (state.tempCounters[span.type] || 0) + 1; state.tempCounters[span.type] = n;
+    e = {key, type:span.type, n, original:value, aliases:new Set(), tokens: span.type === 'PERSON' ? personTokens(value) : [],
+         placeholder:`[${TAG[span.type] || span.type}_${n}]`, fake:''};
+    for (let k = 0; k < 20; k++){
+      const f = makeFake(span.type, n, value, k);
+      if (!text.includes(f) && !pool.some(x => x.fake === f)){ e.fake = f; break; }
+    }
+    if (!e.fake) e.fake = e.placeholder;
+    if (span.type === 'PERSON'){   // lets "Тимурке" (fake first name + suffix) restore to "Айбекке"
+      const fw = e.fake.split(' '), ow = value.split(/\s+/).filter(w => !/^(?:уулу|кызы|uulu|kyzy|kyzi|ulu)$/i.test(w) && !w.includes('.'));
+      if (fw.length > 1 && fw.length === ow.length) e.tokMap = fw.map((f, i) => [f, baseForm(ow[i].replace(/['’]s$/, ''))]);
+    }
+    state.temp.push(e);
+  }
+  e.aliases.add(key);
+  return e;
+}
+function commit(){
+  for (const e of state.temp){ state.committed.push(e); state.counters[e.type] = Math.max(state.counters[e.type]||0, e.n); }
+  state.temp = []; state.tempCounters = {...state.counters};
+}
+
+/* ============================== NER helper (optional, 127.0.0.1 only) ============================== */
+const ner = {mode:'off', info:'', cacheText:null, cacheSpans:[], pending:null, timer:0};
+const NER_PRIO = {PERSON:55, ORG:47, LOCATION:40};
+const ORG_CUE = /(?:компани\p{L}*|фирм\p{L}*|организаци\p{L}*|банк\p{L}*|ОсОО|ООО|ЖЧК|компаниясы\p{L}*|company|firm|bank|employer)\s*[«"“]?$/iu;
+async function nerInit(){
+  if (!/^https?:$/.test(location.protocol)){ setNer('off'); return; }
+  for (let i = 0; i < 180; i++){
+    try {
+      const j = await (await fetch('/api/health', {cache:'no-store'})).json();
+      if (j.status === 'ready'){ ner.info = Object.values(j.models).join(' + '); setNer('ready'); update(); return; }
+      if (j.status === 'unavailable'){ ner.info = j.reason || ''; setNer('unavailable'); return; }
+      setNer('loading');
+    } catch { setNer('off'); return; }
+    await new Promise(r => setTimeout(r, 1000));
+  }
+}
+function nerSchedule(text){
+  if (ner.mode !== 'ready' || !text.trim() || ner.cacheText === text || ner.pending === text) return;
+  clearTimeout(ner.timer); ner.timer = setTimeout(() => nerRun(text), 250);
+}
+async function nerRun(text){
+  ner.pending = text; refreshBusy();
+  try {
+    const r = await fetch('/api/ner', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({text})});
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    if (ner.pending !== text) return;
+    ner.cacheText = text;
+    ner.cacheSpans = (j.entities || []).filter(x => NER_PRIO[x.label]).map(x => {
+      // small models sometimes tag company names as people: «в компании Мегаком», "at company Foo"
+      const type = (x.label === 'PERSON' && ORG_CUE.test(text.slice(Math.max(0, x.start - 30), x.start))) ? 'ORG' : x.label;
+      return {start:x.start, end:x.end, type, prio:NER_PRIO[type], src:'ai'};
+    });
+  } catch (err) {
+    if (ner.pending === text){ ner.cacheText = text; ner.cacheSpans = []; toast('Name model did not respond — using built-in rules only'); }
+  } finally {
+    if (ner.pending === text) ner.pending = null;
+    if (input.value === text) update(); else refreshBusy();
+  }
+}
+function setNer(mode){
+  ner.mode = mode;
+  const pill = $('#nerPill'), txt = $('#nerText');
+  pill.className = 'pill' + (mode === 'ready' ? ' ok' : mode === 'loading' ? ' busy' : mode === 'unavailable' ? ' warn' : '');
+  txt.textContent = {off:'Names: built-in rules', loading:'Names: loading AI model…', ready:'Names: AI model + rules', unavailable:'Names: built-in rules'}[mode];
+  pill.title = {
+    off:'Opened as a plain file: names are found with built-in rules and name lists. Run safeprompt_server.py for AI-based name detection.',
+    loading:'The local helper is loading its name-recognition models.',
+    ready:'Local AI models: ' + ner.info,
+    unavailable:'Helper is running but no name model is available: ' + ner.info,
+  }[mode];
+}
+function nerBusy(){ return ner.mode === 'ready' && input.value.trim() && ner.cacheText !== input.value; }
+function refreshBusy(){
+  const busy = nerBusy();
+  copyBtn.disabled = busy || !state.lastOutput;
+  copyBtn.textContent = busy ? 'Checking names…' : 'Copy';
+}
+
+/* ============================== Rendering ============================== */
+const input = $('#input'), output = $('#output'), copyBtn = $('#copyOut');
+let denyCache = [], allowCache = [];
+
+function update(){
+  const text = input.value;
+  nerSchedule(text);
+  const nerSpans = ner.cacheText === text ? ner.cacheSpans : null;
+  const all = detect(text, {deny:denyCache, allow:allowCache, session:state.session, ner:nerSpans});
+  const counts = {};
+  for (const s of resolve(all)) counts[s.type] = (counts[s.type]||0) + 1;
+  const spans = resolve(all.filter(s => !state.disabled.has(s.type)));
+
+  // rebuild draft entities each pass so numbering follows the text until it is copied
+  state.temp = []; state.tempCounters = {...state.counters};
+  const frag = document.createDocumentFragment(); let pos = 0, out = '', red = 0, kept = 0;
+  const present = new Map();
+  for (const s of spans){
+    const value = text.slice(s.start, s.end);
+    const e = entityFor(s, value, text);
+    if (!present.has(e)) present.set(e, {count:0, sources:new Set()});
+    present.get(e).count++; present.get(e).sources.add(s.src);
+    if (s.start > pos){ const t = text.slice(pos, s.start); frag.append(t); out += t; }
+    const isKept = state.ignored.has(e.key);
+    const rep = isKept ? value : (state.mode === 'fake' ? e.fake : e.placeholder);
+    const m = document.createElement('mark');
+    m.className = 'hl g-' + TYPES[e.type].g + (isKept ? ' kept' : '');
+    m.dataset.key = e.key;
+    m.title = isKept ? `Kept visible — click to redact (${TYPES[e.type].label})` : `${e.placeholder}  ←  ${value}\n${TYPES[e.type].label} · found by ${srcLabel(s.src)} · click to keep original`;
+    m.textContent = rep; frag.append(m); out += rep; pos = s.end;
+    isKept ? kept++ : red++;
+  }
+  if (pos < text.length){ const t = text.slice(pos); frag.append(t); out += t; }
+  output.replaceChildren(frag);
+  state.lastOutput = text.trim() ? out : '';
+  state.current = [...present.entries()];
+  $('#summary').innerHTML = text.trim() ? `<strong>${red}</strong> redacted${kept ? ` · ${kept} kept` : ''}` : '';
+  renderTypes(counts);
+  renderMap();
+  refreshBusy();
+}
+const srcLabel = s => ({rule:'pattern', names:'name rules', propagated:'earlier mention', list:'your list', ai:'AI model'}[s] || s);
+
+function renderTypes(counts){
+  const box = $('#types'); box.replaceChildren();
+  for (const [t, info] of Object.entries(TYPES)){
+    const c = counts[t] || 0, off = state.disabled.has(t);
+    const lab = document.createElement('label');
+    lab.className = `tchip g-${info.g}${c ? ' has' : ' zero'}${off ? ' off' : ''}`;
+    lab.title = off ? (c ? `${c} found but NOT redacted` : 'Turned off') : `Redacting ${info.label.toLowerCase()}`;
+    const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = !off;
+    cb.addEventListener('change', () => { cb.checked ? state.disabled.delete(t) : state.disabled.add(t); saveSettings(); update(); });
+    const b = document.createElement('b'); b.textContent = c;
+    lab.append(cb, document.createTextNode(info.label + ' '), b);
+    box.append(lab);
+  }
+}
+function renderMap(){
+  const wrap = $('#mapWrap');
+  if (!state.current.length){ wrap.innerHTML = '<div class="empty">Nothing redacted yet.</div>'; return; }
+  const tbl = document.createElement('table');
+  tbl.innerHTML = '<thead><tr><th>Replaced with</th><th>Original</th><th>Type</th><th>Found by</th><th></th></tr></thead>';
+  const tb = document.createElement('tbody');
+  for (const [e, info] of state.current){
+    const tr = document.createElement('tr'); const isKept = state.ignored.has(e.key);
+    const td = (txt, code) => { const c = document.createElement('td'); if (code){ const k = document.createElement('code'); k.textContent = txt; c.append(k); } else c.textContent = txt; return c; };
+    tr.append(td(state.mode === 'fake' ? e.fake : e.placeholder, true), td(e.original + (info.count > 1 ? `  (×${info.count})` : '')), td(TYPES[e.type].label), td([...info.sources].map(srcLabel).join(', ')));
+    const act = document.createElement('td'); const b = document.createElement('button'); b.className = 'btn'; b.textContent = isKept ? 'Redact' : 'Keep';
+    b.addEventListener('click', () => toggleKeep(e.key)); act.append(b); tr.append(act);
+    if (isKept) tr.style.opacity = .55;
+    tb.append(tr);
+  }
+  tbl.append(tb); wrap.replaceChildren(tbl);
+}
+function toggleKeep(key){ state.ignored.has(key) ? state.ignored.delete(key) : state.ignored.add(key); update(); }
+
+/* ============================== Restore ============================== */
+function restore(ai){
+  const hits = [];
+  for (const e of allEntities()){
+    const tag = TAG[e.type] || e.type;
+    const pats = [{re:new RegExp(String.raw`(?:\[\s*)?${tag}(?:\\?_|\s)${e.n}(?!\d)(?:\s*\])?`, 'gi'), sfx:false}];
+    if (e.fake && e.fake !== e.placeholder){
+      const sfx = isCyr(e.fake) && /\p{L}$/u.test(e.fake) ? `(${SUFFIX_RE})?` : `(['’]s)?`;
+      pats.push({re:new RegExp((/^[\p{L}\p{N}]/u.test(e.fake) ? NB : '') + escRe(e.fake) + sfx + (/[\p{L}\p{N}]$/u.test(e.fake) ? NA : ''), 'gu'), sfx:true});
+    }
+    for (const [f, o] of e.tokMap || []){
+      const sfx = isCyr(f) ? `(${SUFFIX_RE})?` : `(['’]s)?`;
+      pats.push({re:new RegExp(NB + escRe(f) + sfx + NA, 'gu'), sfx:true, rep:o});
+    }
+    for (const p of pats){ let m; while ((m = p.re.exec(ai))) hits.push({start:m.index, end:m.index + m[0].length, rep:(p.rep || e.original) + (p.sfx && m[1] ? m[1] : ''), prio:m[0].length}); }
+  }
+  const kept = resolve(hits);
+  const frag = document.createDocumentFragment(); let pos = 0, out = '';
+  for (const h of kept){
+    if (h.start > pos){ const t = ai.slice(pos, h.start); frag.append(t); out += t; }
+    const m = document.createElement('mark'); m.className = 'restored'; m.textContent = h.rep; m.title = 'was: ' + ai.slice(h.start, h.end);
+    frag.append(m); out += h.rep; pos = h.end;
+  }
+  if (pos < ai.length){ const t = ai.slice(pos); frag.append(t); out += t; }
+  return {frag, out, count:kept.length};
+}
+let restoredText = '';
+function updateRestore(){
+  const ai = $('#aiIn').value;
+  const r = restore(ai); restoredText = ai ? r.out : '';
+  $('#aiOut').replaceChildren(r.frag);
+}
+
+/* ============================== Settings ============================== */
+const LS_KEY = 'safeprompt.settings.v1';
+function loadSettings(){
+  let s = null; try { s = JSON.parse(localStorage.getItem(LS_KEY) || 'null'); } catch {}
+  $('#denyList').value = s?.deny ?? DEFAULT_DENY;
+  $('#allowList').value = s?.allow ?? DEFAULT_ALLOW;
+  $('#remember').checked = s ? !!s.remember : true;
+  if (s?.disabled) state.disabled = new Set(s.disabled.filter(t => TYPES[t]));
+  if (s?.mode) setMode(s.mode, false);
+  denyCache = parseList($('#denyList').value); allowCache = parseList($('#allowList').value);
+}
+function saveSettings(){
+  try {
+    if (!$('#remember').checked){ localStorage.removeItem(LS_KEY); return; }
+    localStorage.setItem(LS_KEY, JSON.stringify({remember:true, deny:$('#denyList').value, allow:$('#allowList').value, disabled:[...state.disabled], mode:state.mode}));
+  } catch {}
+}
+function setMode(mode, save=true){
+  state.mode = mode === 'fake' ? 'fake' : 'placeholder';
+  document.querySelectorAll('.seg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === state.mode)));
+  if (save){ saveSettings(); update(); }
+}
+
+/* ============================== Clipboard & misc ============================== */
+let toastTimer = 0;
+function toast(msg){ const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2200); }
+async function copyText(s){
+  try { await navigator.clipboard.writeText(s); return true; } catch {}
+  const ta = document.createElement('textarea'); ta.value = s; ta.style.cssText = 'position:fixed;opacity:0;top:0;left:0';
+  document.body.append(ta); ta.select(); let ok = false; try { ok = document.execCommand('copy'); } catch {} ta.remove(); return ok;
+}
+
+/* ============================== Wiring ============================== */
+let debounce = 0;
+input.addEventListener('input', () => { clearTimeout(debounce); debounce = setTimeout(update, 90); });
+output.addEventListener('click', ev => { const m = ev.target.closest('mark.hl'); if (m) toggleKeep(m.dataset.key); });
+copyBtn.addEventListener('click', async () => {
+  if (!state.lastOutput || nerBusy()) return;
+  commit(); update();
+  toast(await copyText(state.lastOutput) ? 'Redacted prompt copied' : 'Copy failed — select the text and copy manually');
+});
+$('#pasteBtn').addEventListener('click', async () => {
+  try { const t = await navigator.clipboard.readText(); input.value = t; update(); input.focus(); }
+  catch { toast('Clipboard blocked by the browser — press Ctrl+V in the box'); input.focus(); }
+});
+$('#clearBtn').addEventListener('click', () => { input.value = ''; update(); input.focus(); });
+$('#newSession').addEventListener('click', () => {
+  Object.assign(state, {committed:[], counters:{}, temp:[], tempCounters:{}, ignored:new Set(), session:[]});
+  $('#aiIn').value = ''; updateRestore(); update(); toast('New session — all mappings forgotten');
+});
+document.querySelectorAll('.seg button').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
+const mt = $('#manualType');
+for (const t of ['CUSTOM','PERSON','ORG','ADDRESS','LOCATION','PHONE','EMAIL','PASSWORD','SECRET']){
+  const o = document.createElement('option'); o.value = t; o.textContent = t === 'CUSTOM' ? 'as private term' : 'as ' + TYPES[t].label.toLowerCase(); mt.append(o);
+}
+$('#redactSel').addEventListener('click', () => {
+  const term = input.value.slice(input.selectionStart, input.selectionEnd).trim();
+  if (!term){ toast('Select some text in your prompt first'); input.focus(); return; }
+  state.session.push({type:mt.value, term});
+  state.ignored.delete(mt.value + '|' + norm(mt.value, term));
+  update(); toast(`“${term.length > 30 ? term.slice(0,30) + '…' : term}” will be redacted everywhere`);
+});
+$('#aiIn').addEventListener('input', updateRestore);
+$('#copyRestored').addEventListener('click', async () => {
+  if (!restoredText){ toast('Paste the AI answer first'); return; }
+  toast(await copyText(restoredText) ? 'Restored answer copied' : 'Copy failed');
+});
+for (const id of ['#denyList', '#allowList']) $(id).addEventListener('input', () => {
+  denyCache = parseList($('#denyList').value); allowCache = parseList($('#allowList').value); saveSettings(); update();
+});
+$('#remember').addEventListener('change', saveSettings);
+$('#resetSettings').addEventListener('click', () => {
+  $('#denyList').value = DEFAULT_DENY; $('#allowList').value = DEFAULT_ALLOW;
+  state.disabled = new Set(Object.keys(TYPES).filter(t => !TYPES[t].on));
+  denyCache = parseList(DEFAULT_DENY); allowCache = parseList(DEFAULT_ALLOW); saveSettings(); update();
+});
+document.addEventListener('keydown', ev => {
+  if ((ev.ctrlKey || ev.metaKey) && ev.shiftKey && ev.key.toLowerCase() === 'c'){ ev.preventDefault(); copyBtn.click(); }
+});
+
+/* exposed for the test script; never used by the page itself */
+window.SafePrompt = {detect:(t, o={}) => resolve(detect(t, {deny:[], allow:allowCache, session:[], ner:null, ...o})), restore:t => restore(t).out, state};
+
+loadSettings();
+setNer('off');
+update();
+nerInit();
+})();
+</script>
+</body>
+</html>
