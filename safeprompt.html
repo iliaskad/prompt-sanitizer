@@ -720,7 +720,8 @@ const ner = {mode:'off', info:'', cacheText:null, cacheSpans:[], pending:null, t
 const NER_PRIO = {PERSON:55, ORG:47, LOCATION:40};
 const ORG_CUE = /(?:компани\p{L}*|фирм\p{L}*|организаци\p{L}*|банк\p{L}*|ОсОО|ООО|ЖЧК|компаниясы\p{L}*|company|firm|bank|employer)\s*[«"“]?$/iu;
 async function nerInit(){
-  if (!/^https?:$/.test(location.protocol)){ setNer('off'); return; }
+  // only the local helper (safeprompt_server.py) has a name model; never probe any other host
+  if (!/^https?:$/.test(location.protocol) || !['127.0.0.1', 'localhost'].includes(location.hostname)){ setNer('off'); return; }
   for (let i = 0; i < 180; i++){
     try {
       const j = await (await fetch('/api/health', {cache:'no-store'})).json();
