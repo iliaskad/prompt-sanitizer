@@ -184,21 +184,10 @@ footer{color:var(--muted);font-size:12.5px;text-align:center;padding:18px 0 6px}
     <div class="types" id="types"></div>
   </section>
 
-  <div class="grid section">
-    <section class="card">
-      <div class="card-head">
-        <h2><span class="n">3</span>Restore the AI's answer</h2>
-        <button class="btn" id="copyRestored">Copy</button>
-      </div>
-      <textarea id="aiIn" spellcheck="false" placeholder="Paste the AI's reply here. Placeholders and fake values from this session are swapped back to your real data."></textarea>
-      <div class="out" id="aiOut" style="border-top:1px solid var(--border);min-height:140px" data-empty="Restored answer appears here."></div>
-    </section>
-
-    <section class="card">
-      <div class="card-head"><h2>Mapping</h2><span class="summary">Kept in memory for this tab only</span></div>
-      <div class="tablewrap" id="mapWrap"></div>
-    </section>
-  </div>
+  <section class="card section">
+    <div class="card-head"><h2>What was replaced</h2><span class="summary">Kept in memory for this tab only</span></div>
+    <div class="tablewrap" id="mapWrap"></div>
+  </section>
 
   <details class="card section" id="settingsBox">
     <summary>Settings <span class="muted">— always / never redact lists</span></summary>
@@ -852,7 +841,8 @@ function renderMap(){
 }
 function toggleKeep(key){ state.ignored.has(key) ? state.ignored.delete(key) : state.ignored.add(key); update(); }
 
-/* ============================== Restore ============================== */
+/* ============================== Restore ==============================
+   Not shown on the page; kept so the engine matches the CLI's `restore` command (tests/parity.js checks it). */
 function restore(ai){
   const hits = [];
   for (const e of allEntities()){
@@ -885,12 +875,6 @@ function restore(ai){
   }
   if (pos < ai.length){ const t = ai.slice(pos); frag.append(t); out += t; }
   return {frag, out, count:kept.length};
-}
-let restoredText = '';
-function updateRestore(){
-  const ai = $('#aiIn').value;
-  const r = restore(ai); restoredText = ai ? r.out : '';
-  $('#aiOut').replaceChildren(r.frag);
 }
 
 /* ============================== Settings ============================== */
@@ -941,7 +925,7 @@ $('#pasteBtn').addEventListener('click', async () => {
 $('#clearBtn').addEventListener('click', () => { input.value = ''; update(); input.focus(); });
 $('#newSession').addEventListener('click', () => {
   Object.assign(state, {committed:[], counters:{}, temp:[], tempCounters:{}, ignored:new Set(), session:[]});
-  $('#aiIn').value = ''; updateRestore(); update(); toast('New session — all mappings forgotten');
+  update(); toast('New session — all mappings forgotten');
 });
 document.querySelectorAll('.seg button').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
 const mt = $('#manualType');
@@ -954,11 +938,6 @@ $('#redactSel').addEventListener('click', () => {
   state.session.push({type:mt.value, term});
   state.ignored.delete(mt.value + '|' + norm(mt.value, term));
   update(); toast(`“${term.length > 30 ? term.slice(0,30) + '…' : term}” will be redacted everywhere`);
-});
-$('#aiIn').addEventListener('input', updateRestore);
-$('#copyRestored').addEventListener('click', async () => {
-  if (!restoredText){ toast('Paste the AI answer first'); return; }
-  toast(await copyText(restoredText) ? 'Restored answer copied' : 'Copy failed');
 });
 for (const id of ['#denyList', '#allowList']) $(id).addEventListener('input', () => {
   denyCache = parseList($('#denyList').value); allowCache = parseList($('#allowList').value); saveSettings(); update();

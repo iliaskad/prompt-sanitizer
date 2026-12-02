@@ -1,7 +1,7 @@
 # SafePrompt — offline prompt sanitizer
 
-Paste a prompt → get a redacted copy to send to ChatGPT / Claude / etc. → paste the AI's
-answer back → get your real names and numbers restored. Nothing leaves your computer.
+Paste a prompt → get a redacted copy to send to ChatGPT / Claude / etc. Nothing leaves your computer.
+(The command-line version can also put your real values back into the AI's answer.)
 
 ## Three ways to run
 
@@ -83,7 +83,7 @@ owner-only permissions; keep it private and delete it when you're done, or use `
   Latin «Aibek Asanov», declined forms («Айбекке», «Асановой», «Жылдыз Маратовной»), and later
   bare mentions of the same person
 - **One person, one tag across scripts** — «Айбек Асанов», «Aibek Asanov», «Aybek», «Айбекке» all become
-  `[PERSON_1]`. Restore writes back the spelling that matches each line (Cyrillic in Russian/Kyrgyz text,
+  `[PERSON_1]`. The CLI's `restore` writes back the spelling that matches each line (Cyrillic in Russian/Kyrgyz text,
   Latin in English text), and fake-value mode gives Latin mentions a Latin fake name
 - **Organizations** — «ОсОО «…»», ЖЧК, ИП …, `… LLC/Ltd/Inc` (+ AI model)
 - **Kyrgyz IDs** — 14-digit ПИН (checks the embedded birth date), company INN, ID-card/passport
@@ -103,9 +103,9 @@ owner-only permissions; keep it private and delete it when you're done, or use `
 - **Click a highlight** to keep that item visible; click again to redact it.
 - **Missed something?** Select it in your prompt → *Redact selection* (every occurrence, this session).
 - **Settings → Always redact / Never redact** for permanent lists. `ORG: Name` / `PERSON: Name` sets the type.
-- **Copy** (or Ctrl/Cmd+Shift+C) — this also "locks" the numbering so restore works later.
-- **Restore** — paste the AI's reply; placeholders (even `PERSON_1` without brackets) and fake values
-  (even «Тимурке») are swapped back.
+- **Copy** (or Ctrl/Cmd+Shift+C) — this also "locks" the numbering, so the same person keeps the same
+  tag in your next prompts during this session.
+- **What was replaced** lists each tag with the text it hides.
 - **New session** forgets all mappings. Closing the tab does too — prompts are never saved.
 
 ## Privacy guarantees
