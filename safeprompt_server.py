@@ -39,6 +39,7 @@ DEFAULT_MODELS = {
 }
 LABELS = {"PERSON": "PERSON", "PER": "PERSON", "ORG": "ORG", "GPE": "LOCATION", "LOC": "LOCATION", "FAC": "LOCATION"}
 NON_NER = ["tok2vec", "tagger", "parser", "attribute_ruler", "lemmatizer", "morphologizer", "senter", "trainable_lemmatizer"]
+CONNECTIVES = re.compile(r"(?:уулу|кызы|uulu|kyzy|kyzi|ulu)$", re.IGNORECASE)
 CYR = re.compile(r"[Ѐ-ӿ]")
 LAT = re.compile(r"[A-Za-z]")
 CSP = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; "
@@ -48,13 +49,15 @@ CSP = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline
 class NerEngine:
     """Loads spaCy models in the background and finds PERSON / ORG / LOCATION spans."""
 
-    def __init__(self, prefs: dict[str, list[str]], enabled: bool = True):
+    def __init__(self, prefs: dict[str, list[str]], enabled: bool = True, background: bool = True):
         self.status = "loading" if enabled else "unavailable"
         self.reason = "" if enabled else "disabled with --no-ner"
         self.models: dict[str, tuple[str, object]] = {}
         self._lock = threading.Lock()
-        if enabled:
+        if enabled and background:
             threading.Thread(target=self._load, args=(prefs,), daemon=True).start()
+        elif enabled:
+            self._load(prefs)
 
     def _load(self, prefs):
         try:
@@ -70,7 +73,7 @@ class NerEngine:
                     continue
                 if "ner" in nlp.pipe_names:
                     self.models[lang] = (name, nlp)
-                    print(f"  loaded {name}", flush=True)
+                    print(f"  loaded {name}", file=sys.stderr, flush=True)
                     break
         if self.models:
             self.status = "ready"
@@ -89,21 +92,35 @@ class NerEngine:
         return None
 
     @staticmethod
-    def _segments(text: str):
-        """Split text into runs of lines written mostly in the same script."""
+    def _segments(text: str, max_len: int = 50_000):
+        """Split text into runs of lines written mostly in the same script (at most max_len chars each)."""
         segs: list[list] = []
         pos = 0
         for line in text.splitlines(keepends=True):
             c, l = len(CYR.findall(line)), len(LAT.findall(line))
             script = "cyr" if c > l else "lat" if l > c else None
-            if segs and (script is None or segs[-1][2] == script):
+            if segs and (script is None or segs[-1][2] == script) and pos + len(line) - segs[-1][0] <= max_len:
                 segs[-1][1] = pos + len(line)
             else:
                 segs.append([pos, pos + len(line), script or "lat"])
             pos += len(line)
         return segs
 
-    def entities(self, text: str) -> list[dict]:
+    @staticmethod
+    def _plausible(text: str, s: int, e: int, label: str) -> bool:
+        """Filter typical small-model mistakes on prompts."""
+        span = text[s:e].strip()
+        if len(span) < 2:
+            return False
+        if text[e:e + 3].lstrip(" \t").startswith(":"):   # field labels: "Email:", "Карта Элкарт:"
+            return False
+        if label == "PERSON":                              # every name word is capitalised ("документтерди даярдайт" is not)
+            words = [w for w in span.split() if not CONNECTIVES.match(w)]
+            if not words or not all(w[0].isupper() for w in words):
+                return False
+        return True
+
+    def entities(self, text: str, utf16: bool = True) -> list[dict]:
         found = []
         with self._lock:  # spaCy pipelines are not guaranteed thread-safe
             for start, end, script in self._segments(text):
@@ -112,10 +129,11 @@ class NerEngine:
                     continue
                 for ent in nlp(text[start:end]).ents:
                     label = LABELS.get(ent.label_)
-                    if label and len(ent.text.strip()) >= 2:
-                        found.append((start + ent.start_char, start + ent.end_char, label))
+                    s, e = start + ent.start_char, start + ent.end_char
+                    if label and self._plausible(text, s, e, label):
+                        found.append((s, e, label))
         # The browser indexes strings in UTF-16 units; convert if the text has astral chars (emoji etc.)
-        if any(ord(ch) > 0xFFFF for ch in text):
+        if utf16 and any(ord(ch) > 0xFFFF for ch in text):
             offs, acc = [], 0
             for ch in text:
                 offs.append(acc)

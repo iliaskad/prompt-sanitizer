@@ -310,7 +310,7 @@ function baseForm(t){   // «Айбека» -> «Айбек», «Динарой�
   }
   return t;
 }
-const PATRO_CYR = /(?:ович|евич|ьич|овна|евна|ична|инична)(?:а|у|ем|ом|е|ы|ой|ою)?$/;
+const PATRO_CYR = /(?:(?:ович|евич|ьич)(?:а|у|ем|ом|е)?|(?:овн|евн|ичн|иничн)(?:а|ы|е|у|ой|ою))$/;
 const PATRO_LAT = /(?:ovich|evich|ovna|evna|ichna)$/;
 const SURNAME_CYR = /(?:(?:ов|ев|ёв|ин|ын)(?:а|у|ым|ом|ой|ою|ых|е|га|ка|го|ко|дун|дын|нун|тун|ду|ну|дан|дон|тан|тон|до|то)?|(?:ск|цк)(?:ий|ая|ого|ому|им|ом|ой|ую))$/;
 const SURNAME_LAT = /(?:ov|ev|yev|ova|eva|yeva|sky|skiy|skaya)$/;
@@ -326,7 +326,9 @@ function nameKind(t){
   return 0;
 }
 
-/* ============================== Pattern rules ============================== */
+/* ============================== Pattern rules ==============================
+   safeprompt_cli.py carries a pattern-for-pattern Python port of everything from here to the
+   restore() function. When you change a rule or a name list, change both; tests/parity.js checks they agree. */
 const HOUSE = String.raw`(?:(?:д\.|дом|үй|№|house|bldg\.?)\s*)?\d+\p{L}?(?:\s*[\/-]\s*\d+\p{L}?)?`;
 const UNIT  = String.raw`(?:,?\s*(?:кв\.?|квартира|оф\.?|офис|apt\.?|suite|unit|бөлмө)\s*\d+\p{L}?)?`;
 const lastWordKind = v => nameKind((v.match(/\p{L}[\p{L}'’-]*/gu)||['']).pop());
@@ -341,6 +343,7 @@ const RULES = [
   {type:'API_KEY', prio:92, group:1, re:/\bBearer\s+([A-Za-z0-9._~+\/-]{16,}=*)/gd},
   {type:'PASSWORD', prio:91, group:1, re:new RegExp(String.raw`(?<![\p{L}\p{N}])[\p{L}\p{N}_.-]*?(?:password|passwd|passphrase|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|credentials?|пароль|паролем|сырсөз|пин-?код|pin[_ -]?code)["']?\s*(?:[:=]|=>|:=)\s*["'\x60]?([^\s"'\x60,;]{3,})`, 'giud')},
   {type:'PASSWORD', prio:91, group:1, re:new RegExp(String.raw`(?<![\p{L}\p{N}])(?:password|passphrase|пароль|сырсөз|пин-?код)\s+(?:is|это|—|–|-)\s+["'\x60]?([^\s"'\x60,;]{3,})`, 'giud')},
+  {type:'PASSWORD', prio:89, group:1, re:new RegExp(String.raw`(?<![\p{L}\p{N}])(?:password|passphrase|пароль|сырсөз|пин-?код)[^\n:=]{1,40}?[:=]\s*["'\x60]?([^\s"'\x60,;]{3,})`, 'giud')},
   {type:'PASSWORD', prio:90, group:1, re:/[?&#;](?:access_token|refresh_token|id_token|token|api_?key|key|sig|signature|password|passwd|pass|pwd|secret|client_secret|auth|code)=([^&\s#"'<>]{4,})/gid},
   {type:'PASSWORD', prio:90, group:1, re:/\b[a-z][a-z0-9+.-]*:\/\/[^\s:@\/]+:([^\s@\/]+)@/gid},
   // ---- contact
@@ -394,6 +397,9 @@ function runRule(rule, text, out, src='rule'){
     else { s = m.index; e = s + m[0].length; }
     let v = text.slice(s,e);
     if (rule.trim){ const t = v.replace(/[.,;:!?)\]}'"»]+$/,''); e -= v.length - t.length; v = t; }
+    if (rule.type === 'PASSWORD'){   // a sentence-final "." is not part of the password
+      const t = v.replace(/[.)\]]+$/,''); e -= v.length - t.length; v = t; if (v.length < 3) continue;
+    }
     if (rule.refine){ const r = rule.refine(v); if (!r) continue; e = s + r.length; v = r; }
     if (rule.validate && !rule.validate(v)) continue;
     const lt = v.length - v.trimStart().length, rt = v.length - v.trimEnd().length;
@@ -616,14 +622,26 @@ function entityFor(span, value, text){
       if (!text.includes(f) && !pool.some(x => x.fake === f)){ e.fake = f; break; }
     }
     if (!e.fake) e.fake = e.placeholder;
-    if (span.type === 'PERSON'){   // lets "Тимурке" (fake first name + suffix) restore to "Айбекке"
-      const fw = e.fake.split(' '), ow = value.split(/\s+/).filter(w => !/^(?:уулу|кызы|uulu|kyzy|kyzi|ulu)$/i.test(w) && !w.includes('.'));
-      if (fw.length > 1 && fw.length === ow.length) e.tokMap = fw.map((f, i) => [f, baseForm(ow[i].replace(/['’]s$/, ''))]);
-    }
+    if (span.type === 'PERSON') e.tokMap = personTokMap(e.fake, value);   // lets "Тимурке" restore to "Айбекке"
     state.temp.push(e);
   }
   e.aliases.add(key);
   return e;
+}
+/* Fake first name <-> real first name, fake surname <-> real surname (orders and word counts may differ). */
+function personTokMap(fake, value){
+  const fw = fake.split(' '); if (fw.length < 2) return [];
+  const ow = value.split(/\s+/).filter(w => !/^(?:уулу|кызы|uulu|kyzy|kyzi|ulu)$/i.test(w) && !w.includes('.')).map(w => w.replace(/['’]s$/, ''));
+  const isPatro = w => PATRO_CYR.test(w) || PATRO_LAT.test(w);
+  const firstTok = ow.find(w => firstLike(w) && !isPatro(w));
+  const lastTok = ow.find(w => w !== firstTok && nameKind(w) === 2) || ow.find(w => w !== firstTok && !isPatro(w));
+  const map = [];
+  for (const f of fw){
+    const isFirst = POOL.cyrFirst.includes(f) || POOL.latFirst.includes(f);
+    const o = isFirst ? firstTok : lastTok;
+    if (o) map.push([f, isFirst ? baseForm(o) : o]);
+  }
+  return map;
 }
 function commit(){
   for (const e of state.temp){ state.committed.push(e); state.counters[e.type] = Math.max(state.counters[e.type]||0, e.n); }

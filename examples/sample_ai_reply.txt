@@ -1,0 +1,26 @@
+**Письмо в банк**
+
+Руководителю отдела обслуживания клиентов
+
+От: [PERSON_1], ПИН [PIN_1], паспорт [PASSPORT_1]
+Адрес: г. Бишкек, [ADDRESS_1]
+Телефон: [PHONE_1]
+
+Прошу перевыпустить банковскую карту Элкарт № [CARD_1], привязанную к расчётному счёту [BANK_ACCOUNT_1].
+По вопросам подтверждения занятости прошу обращаться к директору [ORG_1] — PERSON_2, или к бухгалтеру [PERSON_3] по телефону [PHONE_3].
+
+С уважением,
+[PERSON_1]
+
+---
+
+**Email to partner**
+
+Subject: Shipment confirmation
+
+Dear [PERSON_4],
+
+I'm writing on behalf of our team to confirm that the shipment to [ADDRESS_2] will arrive on Friday.
+[PERSON_5] will be on site to sign the papers. If anything changes, feel free to reach out.
+
+Best regards

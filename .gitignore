@@ -3,3 +3,9 @@ venv/
 __pycache__/
 *.pyc
 .DS_Store
+node_modules/
+# outputs and maps (maps contain real data)
+*.redacted.*
+*.restored.*
+safeprompt-map.json
+*.map.json

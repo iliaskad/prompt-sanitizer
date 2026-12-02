@@ -1,0 +1,23 @@
+Привет! Помоги написать письмо. Меня зовут Асанов Айбек Талантбекович, ПИН 21201199012345, паспорт ID1234567.
+Тел: +996 555 12 34 56, почта aibek.asanov@gmail.com. Живу по адресу: г. Бишкек, ул. Токтогула, д. 125, кв. 5.
+Работаю в ОсОО «Мега Трейд». Вчера Айбеку звонила Жылдыз Садырова (0700 987 654). Нурлан уулу Бакыт тоже был.
+Карта 4169 5853 4012 3456, р/с 1234567890123456. Дата рождения: 12.01.1990. Машина 01 KG 123 ABC.
+Клиент — Бекболот Жумабаев из компании Мегаком. Жумабаеву нужно отправить договор на bek@mail.kg.
+Вчера Жумабаев пришёл. Мкр. Джал 12-45. Токтогул көчөсү 125. ИП Иванов И.И. согласен.
+
+Here is my config:
+DB_PASSWORD=Sup3rS3cret!
+OPENAI_API_KEY=sk-proj-abcdEFGH1234ijklMNOP5678qrst
+DATABASE_URL=postgres://admin:hunter22@10.0.0.5:5432/prod
+token: ghp_1234567890abcdefghijABCDEFGHIJ123456
+Authorization: Bearer abcDEF123456ghiJKL789
+https://api.example.com/v1?api_key=AbC123xyZ789&x=1 and https://bob:pa55word@host.example.com/
+Call Mr. Smith or John Carter at +1 (415) 555-2671. Server 192.168.1.20, mac 00:1A:2B:3C:4D:5E, v6 fe80::1ff:fe23:4567:890a.
+Wallet TQn9Y2khEsLJW1ChVWFMSMeRDow5KcbLSE. IBAN DE89 3704 0044 0532 0130 00. Born on 1990-05-17.
+Toktogul st. 125, apt 4. 221 Baker Street. Contoso Trading LLC signed. A.B. Asanov and Aibek Asanov's notes. Commit 3f2a9c1e.
+Random token: Zx8Kq2Lm9Pw4Rt7Vb3Nc6Hd1Fg5Js0Q. Not secret: src/components/HeaderComponent and getUserAccountBalance.
+std::vector<int> at 12:30:45, version 1.2.3, card 4111 1111 1111 1111, Elcart 9417 0000 1234 5672.
+
+Менин атым Нурлан, мен Бишкекте жашайм. Айгерим Садырова менин эжем. Айгеримге айт. Асанов А.Б. келди. Бакыт байке, сырсөз: qwerty123
+Мой пароль — hunter2. Пароль от почты: Qw3rty!! Директор Садырова Жылдыз Маратовна, звоните Жылдыз Маратовне.
+Кыргызстан, Kyrgyz Republic. Dr. Emily Stone. Asanov Aibek uulu? Nurlan uulu Bakyt. Telegram bot 123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsawZ
