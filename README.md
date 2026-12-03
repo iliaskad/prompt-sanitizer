@@ -97,10 +97,15 @@ owner-only permissions; keep it private and delete it when you're done, or use `
 - **Network** — IPv4/IPv6, MAC
 - **Domains** — company and private sites, including inside links and internal host names. Only the owner's part is
   hidden, so the AI still sees what kind of host it is: `api.acme-trade.kg` → `api.[DOMAIN_1]`,
-  `acme.atlassian.net` → `[DOMAIN_2].atlassian.net`, `db01.acme.local` → `db01.[DOMAIN_3]`
-  (fake-value mode: `api.site1.example`). Well-known public sites are left as they are: google.com, yandex.ru, mail.ru,
-  github.com, t.me, Kyrgyz news sites, banks and mobile operators, and anything on `gov.kg`. To keep another site visible,
-  add it to *Never redact* (`--allow acme.kg`)
+  `acme.atlassian.net` → `[DOMAIN_2].atlassian.net`, `db01.acme.local` → `db01.[DOMAIN_3]`, `acme.mail.ru` → `[DOMAIN_4].mail.ru`,
+  `http://acme-db01:5432` → `http://[DOMAIN_5]:5432` (fake-value mode: `api.site1.example`). Inside a link (`https://…`, `www.…`)
+  any ending counts, even unusual ones like `.in` or `.name`; in plain text only real endings do, so `README.md`, `main.cc`,
+  `user.name` and `logger.info` stay. Well-known public sites are left as they are: google.com, yandex.ru, mail.ru, github.com,
+  t.me, en.wikipedia.org, Kyrgyz news sites, banks and mobile operators, and anything on `gov.kg`. To keep another site
+  visible, add it to *Never redact* (`--allow acme.kg`)
+- **Accounts in links** — `github.com/[ACCOUNT_1]/repo`, `t.me/[ACCOUNT_2]`, `linkedin.com/in/[ACCOUNT_3]`, `instagram.com/…`,
+  `youtube.com/@…`, `medium.com/@…`, `stackoverflow.com/users/…`, and `/users/…`, `/profile/…`, `/@…`, `/~…` on any site.
+  Google Docs/Drive file ids in share links become `[SECRET_n]`
 - **Cities & places** — only with the AI model; off by default (rarely identifying)
 
 ## Using the page

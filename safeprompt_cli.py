@@ -111,7 +111,7 @@ TYPES = {
     "BANK_ACCOUNT": ("Bank accounts", True), "IBAN": ("IBAN", True), "CRYPTO": ("Crypto wallets", True),
     "API_KEY": ("API keys & tokens", True), "PASSWORD": ("Passwords", True), "PRIVATE_KEY": ("Private keys", True),
     "CONN_STRING": ("DB connection URLs", True), "SECRET": ("Random-looking secrets", True),
-    "DOMAIN": ("Domains & websites", True), "IP": ("IP addresses", True), "MAC": ("MAC addresses", True), "CUSTOM": ("Your terms", True),
+    "DOMAIN": ("Domains & websites", True), "ACCOUNT": ("Accounts in links", True), "IP": ("IP addresses", True), "MAC": ("MAC addresses", True), "CUSTOM": ("Your terms", True),
 }
 TAG = {"CUSTOM": "PRIVATE"}
 
@@ -397,23 +397,43 @@ def run_rule(rule: Rule, text: str, out: list[Span], src: str = "rule"):
             out.append(Span(s, e, rule.type, rule.prio, src))
 
 
-# Domain names: hide the part that says whose site it is, keep the generic parts so the AI still understands it:
-# api.acme.kg -> api.[DOMAIN_1], acme.atlassian.net -> [DOMAIN_2].atlassian.net.
-# Well-known public sites (google.com, yandex.ru, mail.ru, banks, *.gov.kg ...) are left alone.
-DOMAIN_TLDS = "kg|кг|ru|рф|su|kz|uz|tj|tm|ua|by|ge|az|tr|cn|jp|kr|de|fr|uk|us|eu|ca|au|nl|ch|se|ae|com|net|org|info|biz|io|ai|app|dev|me|co|tv|cc|xyz|online|site|store|shop|tech|cloud|pro|media|news|asia|local|internal|lan|corp|intranet"
-RE_HOST = C(r"(?<![\p{L}\p{N}_.$-])(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?\.)+(?:" + DOMAIN_TLDS + r")(?![\p{L}\p{N}_-]|\.[\p{L}\p{N}]|\s*\()")
+# ============================================================================================
+# Domains & links: hide the part of a site name that says whose it is, keep the generic parts:
+# api.acme.kg -> api.[DOMAIN_1], acme.atlassian.net -> [DOMAIN_2].atlassian.net, acme.mail.ru -> [DOMAIN_3].mail.ru.
+# Well-known public sites are left alone. Outside links only real endings count (acme.kg, acme.com), so README.md /
+# main.py / user.name stay; inside a link (https://..., www....) any ending does.
+# ============================================================================================
+TLDS = set("""
+    com net org info biz io ai app dev me co tv xyz online site store shop tech cloud pro media news asia local
+    internal lan corp intranet academy agency cafe capital club company consulting digital education engineering
+    estate expert finance foundation gallery gmbh guru holdings inc institute international lat legal limited llc ltd
+    management marketing mobi moscow ninja partners photography pizza productions properties realty rentals
+    restaurant reviews rocks salon science software solutions studio technology tips today tours toys travel
+    university uno vip vision website ac ad ae af ag al ao ar au aw ax az ba bb bd bf bg bh bi bj bn bo br bs bt bw
+    by ca cd cf cg ch ci ck cl cm cn cr cu cv cw cx cy cz de dj dk dm dz ec ee eg er es et eu fi fj fk fm fo fr ga gb
+    ge gf gg gh gi gl gm gn gp gq gr gt gu gw gy hk hn hr ht hu ie il iq ir je jm jo jp ke kg kh ki km kn kp kr kw ky
+    kz la lb lc li lk lr ls lt lu lv ly ma mc mg mh mn mp mq mr mt mu mv mw mx mz na nc ne nf ng ni nl np nr nu nz om
+    pa pe pf pg ph pk pr pt pw qa ro ru rw sa sb sc sd se sg si sk sl sm sn sr ss st su sv sx sy sz tc td tg th tj tk
+    tl tm tn tr tt tw tz ua ug uk us uy uz va vc ve vg vi vn vu wf ws ye yt za zm zw кг рф рус москва онлайн сайт орг
+    ком дети
+""".split())
+RE_HOST = C(r"(?<![\p{L}\p{N}_.$-])(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?\.)+\p{Ll}{2,24}(?![\p{L}\p{N}_-]|\.[\p{L}\p{N}]|\s*\()")
+RE_URL_CTX = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://(?:[^\s/@]*@)?\Z")
+RE_URL_BARE = C(r"\b[A-Za-z][A-Za-z0-9+.-]*:\/\/(?:[^\s\/@:]+(?::[^\s\/@]*)?@)?([A-Za-z0-9](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9])?)(?=:\d|[\/?#\s]|$)")
 COMMON_DOMAINS = set("""
     youtube.com youtu.be gmail.com googleapis.com gstatic.com ya.ru mail.ru vk.com ok.ru rambler.ru list.ru bk.ru
-    inbox.ru live.com outlook.com office.com hotmail.com msn.com bing.com icloud.com facebook.com fb.com instagram.com
-    whatsapp.com wa.me telegram.org t.me telegram.me x.com twitter.com tiktok.com linkedin.com reddit.com wikimedia.org
-    github.com githubusercontent.com gitlab.com bitbucket.org stackoverflow.com stackexchange.com npmjs.com pypi.org
-    python.org docker.com socket.io openai.com chatgpt.com anthropic.com claude.ai claude.com huggingface.co
-    perplexity.ai cloudflare.com zoom.us skype.com discord.com discord.gg medium.com habr.com ozon.ru wildberries.ru
-    avito.ru hh.ru hh.kg aliexpress.com alibaba.com ebay.com paypal.com netflix.com spotify.com dropbox.com notion.so
-    figma.com canva.com example.com example.org example.net w3.org mozilla.org kaspi.kz lalafo.kg house.kg kloop.kg
-    24.kg akipress.org akipress.com kaktus.media knews.kg vesti.kg azattyk.org sputnik.kg kabar.kg elcat.kg namba.kg
-    tunduk.kg mbank.kg optimabank.kg demirbank.kg bakai.kg kicb.net rsk.kg ab.kg aiylbank.kg kompanion.kg nbkr.kg
-    megacom.kg beeline.kg nur.kg o.kg gosuslugi.ru nalog.ru
+    inbox.ru live.com outlook.com office.com hotmail.com msn.com bing.com azure.com icloud.com facebook.com fb.com
+    instagram.com whatsapp.com wa.me telegram.org t.me telegram.me x.com twitter.com tiktok.com threads.net
+    linkedin.com reddit.com wikimedia.org github.com githubusercontent.com gitlab.com bitbucket.org codeberg.org
+    stackoverflow.com stackexchange.com npmjs.com pypi.org python.org docker.com socket.io openai.com chatgpt.com
+    anthropic.com claude.ai claude.com huggingface.co perplexity.ai cloudflare.com zoom.us skype.com discord.com
+    discord.gg medium.com dev.to habr.com ozon.ru wildberries.ru avito.ru hh.ru hh.kg aliexpress.com alibaba.com
+    ebay.com paypal.com netflix.com spotify.com dropbox.com notion.so figma.com canva.com behance.net dribbble.com
+    pinterest.com twitch.tv soundcloud.com patreon.com boosty.to codepen.io kaggle.com leetcode.com bit.ly goo.gl
+    example.com example.org example.net w3.org mozilla.org kaspi.kz lalafo.kg house.kg kloop.kg 24.kg akipress.org
+    akipress.com kaktus.media knews.kg vesti.kg azattyk.org sputnik.kg kabar.kg elcat.kg namba.kg tunduk.kg mbank.kg
+    optimabank.kg demirbank.kg bakai.kg kicb.net rsk.kg ab.kg aiylbank.kg kompanion.kg nbkr.kg megacom.kg beeline.kg
+    nur.kg o.kg gosuslugi.ru nalog.ru
 """.split())
 COMMON_BRAND = re.compile(r"(?:google|yandex|amazon|apple|microsoft|wikipedia|2gis)\.")
 # shared hosting / SaaS: the first label is the customer (acme.atlassian.net), the rest is generic
@@ -421,64 +441,167 @@ PLATFORMS = """
     atlassian.net slack.com zendesk.com freshdesk.com salesforce.com force.com sharepoint.com onmicrosoft.com
     azurewebsites.net cloudapp.net amazonaws.com cloudfront.net herokuapp.com vercel.app netlify.app github.io
     gitlab.io pages.dev workers.dev web.app firebaseapp.com appspot.com blogspot.com wordpress.com wixsite.com
-    webflow.io tilda.ws myshopify.com notion.site readthedocs.io bitrix24.ru bitrix24.kz bitrix24.com amocrm.ru
-    amocrm.com kommo.com okta.com auth0.com ngrok.io ngrok.app ngrok-free.app onrender.com fly.dev railway.app
-    supabase.co
+    webflow.io tilda.ws myshopify.com notion.site readthedocs.io bitrix24.ru bitrix24.kz bitrix24.kg bitrix24.com
+    amocrm.ru amocrm.com kommo.com okta.com auth0.com ngrok.io ngrok.app ngrok-free.app onrender.com fly.dev
+    railway.app supabase.co
+    narod.ru ucoz.ru livejournal.com tumblr.com substack.com
 """.split()
 GENERIC_LABELS = set("""
     www m mobile mail webmail smtp imap pop mx ns dns api app apps web portal admin panel dashboard cabinet lk my
     account accounts auth sso login id oauth vpn remote gw gateway proxy cdn static assets img images media files
     upload download storage backup git gitlab svn jira confluence wiki docs help support status blog news shop store
-    pay billing crm erp hr intranet internal corp office owa exchange autodiscover ftp sftp db sql mysql postgres redis
-    mongo elastic kibana grafana prometheus sentry jenkins ci build registry docker k8s kube monitor monitoring metrics
-    logs dev develop staging stage stg test testing qa uat demo sandbox beta alpha preview prod production live old new
-    v en ru ky kg kz uz eu us de int ext srv server host node s3 cloud
+    pay billing crm erp hr intranet internal corp office owa exchange autodiscover ftp sftp db sql mysql postgres
+    redis mongo elastic kibana grafana prometheus sentry jenkins ci build registry docker k8s kube monitor monitoring
+    metrics logs dev develop staging stage stg test testing qa uat demo sandbox beta alpha preview prod production
+    live old new v en ru ky kg kz uz eu us de int ext srv server host node s3 cloud maps drive calendar meet
+    translate colab research scholar play console photos developers developer gist raw music studio chat platform
+    learn aws market disk taxi eda passport practicum direct metrika keep forms sheets slides desktop business ads
+    analytics search video groups myaccount takeout firebase fonts books trends lens classroom script chrome addons
+    community forum careers jobs about open online ib ibank bank cards education partners pages objects avatars gists
+    codeload uploads dzen zen
 """.split())
-# "this.store", "logger.info", "config.local" in code are not domains
+# code, not sites: this.store.x, logger.info, config.local, myObj.info
+CODE_STRICT = set("""
+    this self that window document obj req res ctx props state os sys console logger log logging process module
+    exports np pd plt tf torch math json re str dict list kwargs args opts options params env el elem e err error cls
+""".split())
 CODE_WORDS = set("""
-    this self that window document obj app req res ctx props state os sys console logger log logging process module
-    exports item data config settings model user request response event e err error cls np pd plt tf torch math json re
-    str dict list store router client server db api root parent child node el elem args kwargs opts options params env
+    app api item data config settings model user request response event store router client server db root parent
+    child node
 """.split())
 SLD = {"com", "org", "net", "edu", "gov", "mil", "info", "biz", "co", "ac", "or", "ne", "go"}
+RE_TLD_END = C(r"\.\p{Ll}{2,24}\Z")
+RE_LOWER_UPPER = C(r"\p{Ll}+\p{Lu}")
 
 
 def generic_label(l: str) -> bool:
     return bool(re.fullmatch(r"[a-z]{2}-[a-z]+-[0-9]+", l)) or l in GENERIC_LABELS or re.sub(r"-?[0-9]+\Z", "", l) in GENERIC_LABELS
 
 
-RE_TLD_END = re.compile(r"\.(?:" + DOMAIN_TLDS + r")\Z")
+def host_spans(labels: list[str], start: int, out: list[Span]):
+    n, host = len(labels), ".".join(labels)
+    pos, p = [], start
+    for l in labels:
+        pos.append(p)
+        p += len(l) + 1
+
+    def add(i, j):
+        out.append(Span(pos[i], pos[j] + len(labels[j]), "DOMAIN", 59, "rule"))
+
+    def hide_own(k, langs):  # acme.s3.amazonaws.com -> [DOMAIN_1].s3.amazonaws.com
+        own = [i for i in range(k) if not generic_label(labels[i]) and not (langs and re.fullmatch(r"[a-z]{2}", labels[i]))]
+        if own:
+            add(own[0], own[-1])
+
+    plat = next((x for x in PLATFORMS if host == x or host.endswith("." + x)), None)
+    if plat:
+        return hide_own(n - len(plat.split(".")), False)
+    sl = 2 if labels[n - 2] in SLD and len(labels[n - 1]) == 2 else 1  # acme.com.kg: "com.kg" is the suffix
+    r = n - sl - 1
+    if r < 0 or labels[n - sl] == "gov":
+        return
+    reg = ".".join(labels[r:])
+    if reg in COMMON_DOMAINS or COMMON_BRAND.match(reg):  # en.wikipedia.org stays, acme.mail.ru doesn't
+        return hide_own(r, True)
+    i = next((k for k in range(r) if not generic_label(labels[k])), r)
+    add(i, n - 1)
 
 
 def detect_domains(text: str, out: list[Span]):
     for m in RE_HOST.finditer(text):
         labels = m.group().lower().split(".")
-        host, n = ".".join(labels), len(labels)
-        pos, p = [], m.start()
-        for l in labels:
-            pos.append(p)
-            p += len(l) + 1
+        n = len(labels)
+        link = labels[0] == "www" or bool(RE_URL_CTX.search(text[max(0, m.start() - 300):m.start()]))
+        if not link:
+            if labels[-1] not in TLDS or all(re.fullmatch(r"[0-9]+", l) for l in labels[:-1]):
+                continue
+            if labels[0] in CODE_STRICT or (n == 2 and (labels[0] in CODE_WORDS or RE_LOWER_UPPER.match(m.group()))):
+                continue
+        host_spans(labels, m.start(), out)
+    for m in RE_URL_BARE.finditer(text):  # http://acme-db01:5432 - internal machine names without a dot
+        l = m.group(1).lower()
+        if l != "localhost" and not generic_label(l) and not re.fullmatch(r"[0-9]+", l):
+            out.append(Span(m.start(1), m.end(1), "DOMAIN", 59, "rule"))
 
-        def add(i, j):
-            out.append(Span(pos[i], pos[j] + len(labels[j]), "DOMAIN", 59, "rule"))
 
-        if n == 2 and labels[0] in CODE_WORDS:
+# Account names in link paths: github.com/[ACCOUNT_1]/repo, t.me/[ACCOUNT_2], linkedin.com/in/[ACCOUNT_3],
+# site.kg/users/[ACCOUNT_4], medium.com/@[ACCOUNT_5]; Google Docs/Drive file ids too.
+RE_LINK = C(r"(?<![\p{L}\p{N}_.$@\/-])(?:[A-Za-z][A-Za-z0-9+.-]*:\/\/)?((?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?\.)+\p{L}{2,24})(?::\d+)?(\/[^\s\"'<>()\[\]{}|\\^`]*)")
+ACCOUNT_SITES = set("""
+    github.com gitlab.com bitbucket.org codeberg.org gitee.com gist.github.com raw.githubusercontent.com
+    huggingface.co t.me telegram.me instagram.com facebook.com fb.com x.com twitter.com tiktok.com threads.net vk.com
+    ok.ru medium.com youtube.com linkedin.com behance.net dribbble.com pinterest.com twitch.tv soundcloud.com
+    patreon.com boosty.to dev.to codepen.io kaggle.com leetcode.com habr.com hh.ru hh.kg reddit.com stackoverflow.com
+    wa.me
+""".split())
+# here the first path segment is not an account (youtube.com/watch, linkedin.com/feed): only /@name, /in/name ... count
+PREFIX_ONLY = set("""
+    linkedin.com youtube.com habr.com hh.ru hh.kg reddit.com stackoverflow.com leetcode.com
+""".split())
+SITE_PREFIX = set("""
+    in company school pub orgs org groups sponsors channel c s joinchat resume
+""".split())
+ANY_PREFIX = set("""
+    users user u profile profiles people member members author authors employee employees staff
+""".split())
+RESERVED_SEG = set("""
+    about help explore settings login signup register search hashtag tag tags topics trending p reel reels stories
+    watch results feed home i intent share sharer status marketplace features pricing enterprise collections
+    notifications issues pulls new apps site security codespaces readme blog docs legal privacy terms jobs careers
+    events pages shorts playlist embed live hub r addstickers proxy login.php profile.php
+""".split())
+RE_LANG_SEG = re.compile(r"(?:ru|en|ky|kk|uz|de|fr|es)\Z")
+
+
+def detect_link_accounts(text: str, out: list[Span]):
+    for m in RE_LINK.finditer(text):
+        host = re.sub(r"\A(?:www|m|mobile)\.", "", m.group(1).lower())
+        path = re.sub(r"[.,;:!?'’»]+\Z", "", re.split(r"[?#]", m.group(2))[0])
+        parts, p = [], m.start(2)
+        for s in path.split("/"):
+            if s:
+                parts.append((s, p))
+            p += len(s) + 1
+
+        def add(x, y=None, skip=0, typ="ACCOUNT"):
+            y = y or x
+            # beats DOMAIN (instagram.com/acme.kg.shop) and CRYPTO (Drive ids can look like wallet addresses)
+            out.append(Span(x[1] + skip, y[1] + len(y[0]), typ, 79 if typ == "SECRET" else 60, "rule"))
+
+        def after(i):  # the segment after "users/": stackoverflow.com/users/123/aibek hides "123/aibek"
+            if i + 1 >= len(parts):
+                return
+            x = parts[i + 1]
+            add(x, parts[i + 2] if re.fullmatch(r"[0-9]+", x[0]) and i + 2 < len(parts) else x)
+
+        if host in ("docs.google.com", "drive.google.com"):
+            i = next((k for k, x in enumerate(parts) if x[0] in ("d", "folders")), -1)
+            if i >= 0 and i + 1 < len(parts):
+                add(parts[i + 1], typ="SECRET")
             continue
-        plat = next((x for x in PLATFORMS if host == x or host.endswith("." + x)), None)
-        if plat:  # hide the customer's labels only: acme-backups.s3.amazonaws.com -> [DOMAIN_1].s3.amazonaws.com
-            own = [k for k in range(n - len(plat.split("."))) if not generic_label(labels[k])]
-            if own:
-                add(own[0], own[-1])
-            continue
-        sl = 2 if labels[n - 2] in SLD and len(labels[n - 1]) == 2 else 1  # acme.com.kg: "com.kg" is the suffix
-        r = n - sl - 1
-        if r < 0:
-            continue
-        reg = ".".join(labels[r:])
-        if labels[n - sl] == "gov" or reg in COMMON_DOMAINS or COMMON_BRAND.match(reg):
-            continue
-        i = next((k for k in range(r) if not generic_label(labels[k])), r)
-        add(i, n - 1)
+        if host in ACCOUNT_SITES:
+            k = 0
+            while k < len(parts) - 1 and RE_LANG_SEG.match(parts[k][0]):
+                k += 1
+            if k < len(parts):
+                x = parts[k]
+                lw = x[0].lower()
+                if re.match(r"[@+].", x[0]):
+                    add(x, skip=1)
+                    continue
+                if lw in SITE_PREFIX or lw in ANY_PREFIX:
+                    after(k)
+                    continue
+                if host not in PREFIX_ONLY and lw not in RESERVED_SEG:
+                    add(x)
+                    continue
+        for i, x in enumerate(parts):  # any site: /@name, /~name, /users/name
+            if re.match(r"[@~].", x[0]):
+                add(x, skip=1)
+                break
+            if x[0].lower() in ANY_PREFIX and i + 1 < len(parts):
+                after(i)
+                break
 
 
 RE_CAPSEQ = C(NB + TOK + r"(?:[ \t]+" + TOK + r"){0,3}" + NA)
@@ -600,6 +723,7 @@ def detect(text: str, deny=(), allow=(), ner=None) -> list[Span]:
     for r in RULES:
         run_rule(r, text, spans)
     detect_domains(text, spans)
+    detect_link_accounts(text, spans)
     detect_name_runs(text, spans)
     for typ, term in deny:
         run_rule(Rule(typ, 99, term_regex(term)), text, spans, "list")
@@ -755,6 +879,8 @@ def make_fake(typ: str, n: int, orig: str, k: int) -> str:
         return f"ул. Примерная, {n + k * 50}" if cyr else f"{n + k * 50} Example Street"
     if typ == "EMAIL":
         return f"user{n + k * 100}@example.com"
+    if typ == "ACCOUNT":
+        return f"account{n + k * 100}"
     if typ == "DOMAIN":
         return f"site{n + k * 100}.example" if RE_TLD_END.search(orig.lower()) else f"site{n + k * 100}"
     if typ == "PHONE":

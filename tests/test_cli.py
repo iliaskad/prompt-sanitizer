@@ -115,6 +115,15 @@ class CliTest(unittest.TestCase):
         r = run("redact", "-", "--no-map", "-q", "--allow", "acme-trade.kg", stdin=b"see www.acme-trade.kg")
         self.assertEqual(r.stdout.decode(), "see www.acme-trade.kg")
 
+    def test_accounts_in_links_and_uncertain_domains(self):
+        text = ("github.com/acme-corp/api, t.me/aibek_a, linkedin.com/in/aibek-asanov, youtube.com/watch?v=x1, site.kg/users/aibek.\n"
+                "https://acme.in/login, http://acme-db01:5432, acme.mail.ru, en.wikipedia.org, main.cc, user.name")
+        r = run("redact", "-", "--no-map", "-q", stdin=text.encode())
+        self.assertEqual(r.stdout.decode(),
+                         "github.com/[ACCOUNT_1]/api, t.me/[ACCOUNT_2], linkedin.com/in/[ACCOUNT_3], youtube.com/watch?v=x1, "
+                         "[DOMAIN_1]/users/[ACCOUNT_4].\n"
+                         "https://[DOMAIN_2]/login, http://[DOMAIN_3]:5432, [DOMAIN_4].mail.ru, en.wikipedia.org, main.cc, user.name")
+
     def test_no_map(self):
         r = run("redact", "-", "--no-map", "-q", stdin=b"call +996 700 12 34 56", cwd=self.dir)
         self.assertEqual(r.stdout.decode(), "call [PHONE_1]")

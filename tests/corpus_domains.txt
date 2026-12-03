@@ -8,3 +8,11 @@ Public sites stay: google.com, docs.google.com, yandex.ru, mail.yandex.kg, mail.
 Bare platforms stay: atlassian.net, slack.com, s3.amazonaws.com.
 Code stays: this.store.dispatch(x); logger.info("ok"); config.local = 1; System.Net.Http; socket.io; README.md; main.py; app.module.ts.
 Versions and abbreviations stay: v1.2.3, т.е., e.g., т.к. 5 кг.
+Repos: github.com/acme-corp/billing-api, https://gitlab.com/groups/acme-dev, https://github.com/features/actions, github.com/orgs/acme-corp/people.
+Social: t.me/aibek_asanov, https://t.me/+AbCdEf123, instagram.com/acme.kg.shop, https://www.linkedin.com/in/aibek-asanov-123/, linkedin.com/company/acme-trade.
+More: youtube.com/@AcmeChannel, youtube.com/watch?v=dQw4w9WgXcQ, medium.com/@aibek, stackoverflow.com/users/12345/aibek, habr.com/ru/users/aibek_dev/.
+Any site: https://acme-trade.kg/users/aibek/settings, portal.example.org/profile/jyldyz, https://uni.edu.kg/~asanov/cv.pdf, kloop.kg/news/2024/report.
+Docs: https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcd/edit?usp=sharing and drive.google.com/drive/folders/1ZyXwVuTsRqPoNmLkJiHgFeDcBa98765.
+Uncertain endings in links: https://acme.in/login, www.acme-trade.name, https://shop.acme.cc/cart, http://acme-db01:5432/app, http://localhost:8080, http://jira/browse/X-1.
+Uncertain endings outside links: acme-trade.gg, acme.ly, kerege.cv, but main.cc, Safari_app, user.name, user.email and file.it stay.
+Sub-addresses of public sites: acme.mail.ru, en.wikipedia.org, maps.google.com, mycompany.yandex.ru, online.mbank.kg, aibek.narod.ru.
