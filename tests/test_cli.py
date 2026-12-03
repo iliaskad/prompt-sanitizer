@@ -103,6 +103,18 @@ class CliTest(unittest.TestCase):
         r = run("restore", "-", "--map", "old.json", "-q", stdin="[PERSON_1], Тимурке".encode(), cwd=self.dir)
         self.assertEqual(r.stdout.decode(), "Асанов Айбек, Айбекке")
 
+    def test_domains_keep_generic_parts(self):
+        text = ("Site acme-trade.kg, API https://api.acme-trade.kg/v1, Jira acme.atlassian.net, mail aibek@acme-trade.kg.\n"
+                "Public: google.com, docs.google.com, yandex.ru, mail.ru, salyk.gov.kg. Code: this.store, logger.info(x), README.md.")
+        r = run("redact", "-", "--no-map", "-q", stdin=text.encode())
+        self.assertEqual(r.stdout.decode(),
+                         "Site [DOMAIN_1], API https://api.[DOMAIN_1]/v1, Jira [DOMAIN_2].atlassian.net, mail [EMAIL_1].\n"
+                         "Public: google.com, docs.google.com, yandex.ru, mail.ru, salyk.gov.kg. Code: this.store, logger.info(x), README.md.")
+        r = run("redact", "-", "--no-map", "-q", "--mode", "fake", stdin=b"api.acme-trade.kg and acme.atlassian.net")
+        self.assertEqual(r.stdout.decode(), "api.site1.example and site2.atlassian.net")
+        r = run("redact", "-", "--no-map", "-q", "--allow", "acme-trade.kg", stdin=b"see www.acme-trade.kg")
+        self.assertEqual(r.stdout.decode(), "see www.acme-trade.kg")
+
     def test_no_map(self):
         r = run("redact", "-", "--no-map", "-q", stdin=b"call +996 700 12 34 56", cwd=self.dir)
         self.assertEqual(r.stdout.decode(), "call [PHONE_1]")

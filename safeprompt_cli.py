@@ -111,7 +111,7 @@ TYPES = {
     "BANK_ACCOUNT": ("Bank accounts", True), "IBAN": ("IBAN", True), "CRYPTO": ("Crypto wallets", True),
     "API_KEY": ("API keys & tokens", True), "PASSWORD": ("Passwords", True), "PRIVATE_KEY": ("Private keys", True),
     "CONN_STRING": ("DB connection URLs", True), "SECRET": ("Random-looking secrets", True),
-    "IP": ("IP addresses", True), "MAC": ("MAC addresses", True), "CUSTOM": ("Your terms", True),
+    "DOMAIN": ("Domains & websites", True), "IP": ("IP addresses", True), "MAC": ("MAC addresses", True), "CUSTOM": ("Your terms", True),
 }
 TAG = {"CUSTOM": "PRIVATE"}
 
@@ -397,6 +397,90 @@ def run_rule(rule: Rule, text: str, out: list[Span], src: str = "rule"):
             out.append(Span(s, e, rule.type, rule.prio, src))
 
 
+# Domain names: hide the part that says whose site it is, keep the generic parts so the AI still understands it:
+# api.acme.kg -> api.[DOMAIN_1], acme.atlassian.net -> [DOMAIN_2].atlassian.net.
+# Well-known public sites (google.com, yandex.ru, mail.ru, banks, *.gov.kg ...) are left alone.
+DOMAIN_TLDS = "kg|кг|ru|рф|su|kz|uz|tj|tm|ua|by|ge|az|tr|cn|jp|kr|de|fr|uk|us|eu|ca|au|nl|ch|se|ae|com|net|org|info|biz|io|ai|app|dev|me|co|tv|cc|xyz|online|site|store|shop|tech|cloud|pro|media|news|asia|local|internal|lan|corp|intranet"
+RE_HOST = C(r"(?<![\p{L}\p{N}_.$-])(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?\.)+(?:" + DOMAIN_TLDS + r")(?![\p{L}\p{N}_-]|\.[\p{L}\p{N}]|\s*\()")
+COMMON_DOMAINS = set("""
+    youtube.com youtu.be gmail.com googleapis.com gstatic.com ya.ru mail.ru vk.com ok.ru rambler.ru list.ru bk.ru
+    inbox.ru live.com outlook.com office.com hotmail.com msn.com bing.com icloud.com facebook.com fb.com instagram.com
+    whatsapp.com wa.me telegram.org t.me telegram.me x.com twitter.com tiktok.com linkedin.com reddit.com wikimedia.org
+    github.com githubusercontent.com gitlab.com bitbucket.org stackoverflow.com stackexchange.com npmjs.com pypi.org
+    python.org docker.com socket.io openai.com chatgpt.com anthropic.com claude.ai claude.com huggingface.co
+    perplexity.ai cloudflare.com zoom.us skype.com discord.com discord.gg medium.com habr.com ozon.ru wildberries.ru
+    avito.ru hh.ru hh.kg aliexpress.com alibaba.com ebay.com paypal.com netflix.com spotify.com dropbox.com notion.so
+    figma.com canva.com example.com example.org example.net w3.org mozilla.org kaspi.kz lalafo.kg house.kg kloop.kg
+    24.kg akipress.org akipress.com kaktus.media knews.kg vesti.kg azattyk.org sputnik.kg kabar.kg elcat.kg namba.kg
+    tunduk.kg mbank.kg optimabank.kg demirbank.kg bakai.kg kicb.net rsk.kg ab.kg aiylbank.kg kompanion.kg nbkr.kg
+    megacom.kg beeline.kg nur.kg o.kg gosuslugi.ru nalog.ru
+""".split())
+COMMON_BRAND = re.compile(r"(?:google|yandex|amazon|apple|microsoft|wikipedia|2gis)\.")
+# shared hosting / SaaS: the first label is the customer (acme.atlassian.net), the rest is generic
+PLATFORMS = """
+    atlassian.net slack.com zendesk.com freshdesk.com salesforce.com force.com sharepoint.com onmicrosoft.com
+    azurewebsites.net cloudapp.net amazonaws.com cloudfront.net herokuapp.com vercel.app netlify.app github.io
+    gitlab.io pages.dev workers.dev web.app firebaseapp.com appspot.com blogspot.com wordpress.com wixsite.com
+    webflow.io tilda.ws myshopify.com notion.site readthedocs.io bitrix24.ru bitrix24.kz bitrix24.com amocrm.ru
+    amocrm.com kommo.com okta.com auth0.com ngrok.io ngrok.app ngrok-free.app onrender.com fly.dev railway.app
+    supabase.co
+""".split()
+GENERIC_LABELS = set("""
+    www m mobile mail webmail smtp imap pop mx ns dns api app apps web portal admin panel dashboard cabinet lk my
+    account accounts auth sso login id oauth vpn remote gw gateway proxy cdn static assets img images media files
+    upload download storage backup git gitlab svn jira confluence wiki docs help support status blog news shop store
+    pay billing crm erp hr intranet internal corp office owa exchange autodiscover ftp sftp db sql mysql postgres redis
+    mongo elastic kibana grafana prometheus sentry jenkins ci build registry docker k8s kube monitor monitoring metrics
+    logs dev develop staging stage stg test testing qa uat demo sandbox beta alpha preview prod production live old new
+    v en ru ky kg kz uz eu us de int ext srv server host node s3 cloud
+""".split())
+# "this.store", "logger.info", "config.local" in code are not domains
+CODE_WORDS = set("""
+    this self that window document obj app req res ctx props state os sys console logger log logging process module
+    exports item data config settings model user request response event e err error cls np pd plt tf torch math json re
+    str dict list store router client server db api root parent child node el elem args kwargs opts options params env
+""".split())
+SLD = {"com", "org", "net", "edu", "gov", "mil", "info", "biz", "co", "ac", "or", "ne", "go"}
+
+
+def generic_label(l: str) -> bool:
+    return bool(re.fullmatch(r"[a-z]{2}-[a-z]+-[0-9]+", l)) or l in GENERIC_LABELS or re.sub(r"-?[0-9]+\Z", "", l) in GENERIC_LABELS
+
+
+RE_TLD_END = re.compile(r"\.(?:" + DOMAIN_TLDS + r")\Z")
+
+
+def detect_domains(text: str, out: list[Span]):
+    for m in RE_HOST.finditer(text):
+        labels = m.group().lower().split(".")
+        host, n = ".".join(labels), len(labels)
+        pos, p = [], m.start()
+        for l in labels:
+            pos.append(p)
+            p += len(l) + 1
+
+        def add(i, j):
+            out.append(Span(pos[i], pos[j] + len(labels[j]), "DOMAIN", 59, "rule"))
+
+        if n == 2 and labels[0] in CODE_WORDS:
+            continue
+        plat = next((x for x in PLATFORMS if host == x or host.endswith("." + x)), None)
+        if plat:  # hide the customer's labels only: acme-backups.s3.amazonaws.com -> [DOMAIN_1].s3.amazonaws.com
+            own = [k for k in range(n - len(plat.split("."))) if not generic_label(labels[k])]
+            if own:
+                add(own[0], own[-1])
+            continue
+        sl = 2 if labels[n - 2] in SLD and len(labels[n - 1]) == 2 else 1  # acme.com.kg: "com.kg" is the suffix
+        r = n - sl - 1
+        if r < 0:
+            continue
+        reg = ".".join(labels[r:])
+        if labels[n - sl] == "gov" or reg in COMMON_DOMAINS or COMMON_BRAND.match(reg):
+            continue
+        i = next((k for k in range(r) if not generic_label(labels[k])), r)
+        add(i, n - 1)
+
+
 RE_CAPSEQ = C(NB + TOK + r"(?:[ \t]+" + TOK + r"){0,3}" + NA)
 RE_TOKEN = C(TOK)
 RE_SENT_START = re.compile(r"(?:^|[.!?…]\s*|\n\s*)\Z")
@@ -515,6 +599,7 @@ def detect(text: str, deny=(), allow=(), ner=None) -> list[Span]:
     spans: list[Span] = []
     for r in RULES:
         run_rule(r, text, spans)
+    detect_domains(text, spans)
     detect_name_runs(text, spans)
     for typ, term in deny:
         run_rule(Rule(typ, 99, term_regex(term)), text, spans, "list")
@@ -670,6 +755,8 @@ def make_fake(typ: str, n: int, orig: str, k: int) -> str:
         return f"ул. Примерная, {n + k * 50}" if cyr else f"{n + k * 50} Example Street"
     if typ == "EMAIL":
         return f"user{n + k * 100}@example.com"
+    if typ == "DOMAIN":
+        return f"site{n + k * 100}.example" if RE_TLD_END.search(orig.lower()) else f"site{n + k * 100}"
     if typ == "PHONE":
         return f"+996 700 100 {(n + k * 100) % 1000:03d}"
     if typ == "PIN":

@@ -1,0 +1,10 @@
+Наш сайт acme-trade.kg, админка admin.acme-trade.kg, API: https://api.acme-trade.kg/v1/orders?id=7.
+Почта на mail.acme-trade.kg, тестовый стенд test2.acme-trade.kg и staging.client42.acme-trade.kg.
+Jira: https://acmetrade.atlassian.net/browse/OPS-12, docs on acmetrade.github.io, bucket acme-backups.s3.amazonaws.com.
+Внутренние хосты: db01.acme.local, jira.corp.acme.internal, ns1.hosting-kg.com.kg.
+Сайт на кириллице: магазин-айбека.кг и пример.рф.
+Write to support@acme-trade.kg or visit www.Northbridge-Logistics.com today.
+Public sites stay: google.com, docs.google.com, yandex.ru, mail.yandex.kg, mail.ru, github.com, t.me, salyk.gov.kg, www.mbank.kg, 24.kg.
+Bare platforms stay: atlassian.net, slack.com, s3.amazonaws.com.
+Code stays: this.store.dispatch(x); logger.info("ok"); config.local = 1; System.Net.Http; socket.io; README.md; main.py; app.module.ts.
+Versions and abbreviations stay: v1.2.3, т.е., e.g., т.к. 5 кг.

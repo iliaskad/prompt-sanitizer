@@ -7,7 +7,7 @@ const { execFileSync } = require('child_process');
 const fs = require('fs'), os = require('os'), path = require('path');
 const root = path.resolve(__dirname, '..');
 const CLI = path.join(root, 'safeprompt_cli.py');
-const files = [path.join(root, 'examples/sample_prompt.txt'), path.join(__dirname, 'corpus.txt'), path.join(__dirname, 'corpus_names.txt')];
+const files = [path.join(root, 'examples/sample_prompt.txt'), path.join(__dirname, 'corpus.txt'), path.join(__dirname, 'corpus_names.txt'), path.join(__dirname, 'corpus_domains.txt')];
 const py = (args, input) => {
   try { return execFileSync('python3', [CLI, ...args], {input}).toString(); }
   catch (e) { if (e.status === 1) return e.stdout.toString(); throw e; }   // scan: exit 1 = "found something"

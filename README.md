@@ -95,6 +95,12 @@ owner-only permissions; keep it private and delete it when you're done, or use `
   random-looking tokens
 - **Addresses** — «ул. Токтогула, д. 125, кв. 5», «мкр. Джал 12-45», «Токтогул көчөсү 125», «125 Main Street»
 - **Network** — IPv4/IPv6, MAC
+- **Domains** — company and private sites, including inside links and internal host names. Only the owner's part is
+  hidden, so the AI still sees what kind of host it is: `api.acme-trade.kg` → `api.[DOMAIN_1]`,
+  `acme.atlassian.net` → `[DOMAIN_2].atlassian.net`, `db01.acme.local` → `db01.[DOMAIN_3]`
+  (fake-value mode: `api.site1.example`). Well-known public sites are left as they are: google.com, yandex.ru, mail.ru,
+  github.com, t.me, Kyrgyz news sites, banks and mobile operators, and anything on `gov.kg`. To keep another site visible,
+  add it to *Never redact* (`--allow acme.kg`)
 - **Cities & places** — only with the AI model; off by default (rarely identifying)
 
 ## Using the page

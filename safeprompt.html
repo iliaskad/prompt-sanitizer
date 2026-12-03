@@ -239,6 +239,7 @@ const TYPES = {
   PRIVATE_KEY: {label:'Private keys',        g:'secret',  on:true},
   CONN_STRING: {label:'DB connection URLs',  g:'secret',  on:true},
   SECRET:      {label:'Random-looking secrets', g:'secret', on:true},
+  DOMAIN:      {label:'Domains & websites',  g:'net',     on:true},
   IP:          {label:'IP addresses',        g:'net',     on:true},
   MAC:         {label:'MAC addresses',       g:'net',     on:true},
   CUSTOM:      {label:'Your terms',          g:'custom',  on:true},
@@ -418,6 +419,64 @@ function runRule(rule, text, out, src='rule'){
   }
 }
 
+/* Domain names: hide the part that says whose site it is, keep the generic parts so the AI still understands it:
+   api.acme.kg -> api.[DOMAIN_1], acme.atlassian.net -> [DOMAIN_2].atlassian.net.
+   Well-known public sites (google.com, yandex.ru, mail.ru, banks, *.gov.kg …) are left alone. */
+const DOMAIN_TLDS = 'kg|кг|ru|рф|su|kz|uz|tj|tm|ua|by|ge|az|tr|cn|jp|kr|de|fr|uk|us|eu|ca|au|nl|ch|se|ae|com|net|org|info|biz|io|ai|app|dev|me|co|tv|cc|xyz|online|site|store|shop|tech|cloud|pro|media|news|asia|local|internal|lan|corp|intranet';
+const RE_HOST = new RegExp(String.raw`(?<![\p{L}\p{N}_.$-])(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?\.)+(?:${DOMAIN_TLDS})(?![\p{L}\p{N}_-]|\.[\p{L}\p{N}]|\s*\()`, 'gu');
+const COMMON_DOMAINS = new Set(`youtube.com youtu.be gmail.com googleapis.com gstatic.com ya.ru mail.ru vk.com ok.ru rambler.ru list.ru bk.ru inbox.ru
+  live.com outlook.com office.com hotmail.com msn.com bing.com icloud.com facebook.com fb.com instagram.com whatsapp.com wa.me
+  telegram.org t.me telegram.me x.com twitter.com tiktok.com linkedin.com reddit.com wikimedia.org github.com githubusercontent.com
+  gitlab.com bitbucket.org stackoverflow.com stackexchange.com npmjs.com pypi.org python.org docker.com socket.io openai.com chatgpt.com
+  anthropic.com claude.ai claude.com huggingface.co perplexity.ai cloudflare.com zoom.us skype.com discord.com discord.gg medium.com
+  habr.com ozon.ru wildberries.ru avito.ru hh.ru hh.kg aliexpress.com alibaba.com ebay.com paypal.com netflix.com spotify.com dropbox.com
+  notion.so figma.com canva.com example.com example.org example.net w3.org mozilla.org kaspi.kz lalafo.kg house.kg kloop.kg 24.kg
+  akipress.org akipress.com kaktus.media knews.kg vesti.kg azattyk.org sputnik.kg kabar.kg elcat.kg namba.kg tunduk.kg mbank.kg
+  optimabank.kg demirbank.kg bakai.kg kicb.net rsk.kg ab.kg aiylbank.kg kompanion.kg nbkr.kg megacom.kg beeline.kg nur.kg o.kg
+  gosuslugi.ru nalog.ru`.split(/\s+/));
+const COMMON_BRAND = /^(?:google|yandex|amazon|apple|microsoft|wikipedia|2gis)\./;
+// shared hosting / SaaS: the first label is the customer (acme.atlassian.net), the rest is generic
+const PLATFORMS = `atlassian.net slack.com zendesk.com freshdesk.com salesforce.com force.com sharepoint.com onmicrosoft.com
+  azurewebsites.net cloudapp.net amazonaws.com cloudfront.net herokuapp.com vercel.app netlify.app github.io gitlab.io pages.dev
+  workers.dev web.app firebaseapp.com appspot.com blogspot.com wordpress.com wixsite.com webflow.io tilda.ws myshopify.com notion.site
+  readthedocs.io bitrix24.ru bitrix24.kz bitrix24.com amocrm.ru amocrm.com kommo.com okta.com auth0.com ngrok.io ngrok.app
+  ngrok-free.app onrender.com fly.dev railway.app supabase.co`.split(/\s+/);
+const GENERIC_LABELS = new Set(`www m mobile mail webmail smtp imap pop mx ns dns api app apps web portal admin panel dashboard cabinet lk my
+  account accounts auth sso login id oauth vpn remote gw gateway proxy cdn static assets img images media files upload download storage
+  backup git gitlab svn jira confluence wiki docs help support status blog news shop store pay billing crm erp hr intranet internal corp
+  office owa exchange autodiscover ftp sftp db sql mysql postgres redis mongo elastic kibana grafana prometheus sentry jenkins ci build
+  registry docker k8s kube monitor monitoring metrics logs dev develop staging stage stg test testing qa uat demo sandbox beta alpha
+  preview prod production live old new v en ru ky kg kz uz eu us de int ext srv server host node s3 cloud`.split(/\s+/));
+// "this.store", "logger.info", "config.local" in code are not domains
+const CODE_WORDS = new Set(`this self that window document obj app req res ctx props state os sys console logger log logging process
+  module exports item data config settings model user request response event e err error cls np pd plt tf torch math json re str dict
+  list store router client server db api root parent child node el elem args kwargs opts options params env`.split(/\s+/));
+const SLD = new Set(['com','org','net','edu','gov','mil','info','biz','co','ac','or','ne','go']);
+const genericLabel = l => /^[a-z]{2}-[a-z]+-\d+$/.test(l) || GENERIC_LABELS.has(l) || GENERIC_LABELS.has(l.replace(/-?\d+$/, ''));
+const RE_TLD_END = new RegExp(`\\.(?:${DOMAIN_TLDS})$`, 'u');
+function detectDomains(text, out){
+  RE_HOST.lastIndex = 0; let m;
+  while ((m = RE_HOST.exec(text))){
+    const labels = m[0].toLowerCase().split('.'), host = labels.join('.'), n = labels.length;
+    const pos = []; let p = m.index; for (const l of labels){ pos.push(p); p += l.length + 1; }
+    const add = (i, j) => out.push({start:pos[i], end:pos[j] + labels[j].length, type:'DOMAIN', prio:59, src:'rule'});
+    if (n === 2 && CODE_WORDS.has(labels[0])) continue;
+    const plat = PLATFORMS.find(x => host === x || host.endsWith('.' + x));
+    if (plat){   // hide the customer's labels only: acme-backups.s3.amazonaws.com -> [DOMAIN_1].s3.amazonaws.com
+      const own = labels.slice(0, n - plat.split('.').length).map(l => !genericLabel(l));
+      const i = own.indexOf(true), j = own.lastIndexOf(true);
+      if (i >= 0) add(i, j);
+      continue;
+    }
+    const sl = SLD.has(labels[n-2]) && labels[n-1].length === 2 ? 2 : 1, r = n - sl - 1;   // acme.com.kg: "com.kg" is the suffix
+    if (r < 0) continue;
+    const reg = labels.slice(r).join('.');
+    if (labels[n-sl] === 'gov' || COMMON_DOMAINS.has(reg) || COMMON_BRAND.test(reg)) continue;
+    let i = labels.slice(0, r).findIndex(l => !genericLabel(l)); if (i < 0) i = r;
+    add(i, n - 1);
+  }
+}
+
 /* Sequences of capitalised words: keep runs that contain a known first name / patronymic,
    or ≥2 words where one looks like a surname (Асанов Айбек, Aibek Asanov, Иванов Иван Иванович). */
 const RE_CAPSEQ = new RegExp(`${NB}${TOK}(?:[ \\t]+${TOK}){0,3}${NA}`, 'gu');
@@ -515,6 +574,7 @@ function termRegex(term){
 function detect(text, opts){
   let spans = [];
   for (const r of RULES) runRule(r, text, spans);
+  detectDomains(text, spans);
   detectNameRuns(text, spans);
   for (const t of [...opts.deny, ...opts.session]) runRule({type:t.type, prio:99, re:termRegex(t.term)}, text, spans, 'list');
   if (opts.ner) spans.push(...opts.ner);
@@ -615,6 +675,7 @@ function makeFake(type, n, orig, k){
     case 'LOCATION': return cyc(cyr ? POOL.cyrLoc : POOL.latLoc, i);
     case 'ADDRESS': return cyr ? `ул. Примерная, ${n+k*50}` : `${n+k*50} Example Street`;
     case 'EMAIL': return `user${n+k*100}@example.com`;
+    case 'DOMAIN': return RE_TLD_END.test(orig.toLowerCase()) ? `site${n+k*100}.example` : `site${n+k*100}`;
     case 'PHONE': return `+996 700 100 ${pad((n+k*100)%1000,3)}`;
     case 'PIN': return `20101199000${pad((n+k*100)%1000,3)}`;
     case 'TAX_ID': return `0000000000${pad((n+k*100)%10000,4)}`;
